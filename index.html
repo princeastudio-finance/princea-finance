@@ -132,12 +132,12 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "716198396813",
   appId: "1:716198396813:web:fa733b84a52dccec2773c4"
 };
-const ADMIN_EMAIL = "princeaeducation79@gmail.com";
+const ADMIN_EMAIL = "";
 /* ================================================== */
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.2";
+const VERSION = "1.3";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -350,7 +350,25 @@ async function seedDemo() {
 
 /* ---------- démarrage ---------- */
 function applyTheme() { const t = LS.get('pf_theme', 'auto'); const r = document.documentElement; if (t === 'auto') { if (!r.dataset.hostTheme) r.removeAttribute('data-theme'); } else r.setAttribute('data-theme', t); }
+/* ---------- SMS MoMo reçu par le raccourci iPhone ---------- */
+function captureSms() {
+  const h = location.hash.slice(1); if (!h) return;
+  const p = new URLSearchParams(h);
+  if (p.get('sms')) SS.set('pf_sms', JSON.stringify({sms:p.get('sms'), sim:p.get('sim') || ''}));
+  tryJ(() => history.replaceState(null, '', location.pathname + location.search));
+}
+function applyPendingSms() {
+  const pend = tryJ(() => JSON.parse(SS.get('pf_sms') || 'null'), null); if (!pend) return false;
+  SS.del('pf_sms');
+  const r = parseSMS(pend.sms);
+  const compte = pend.sim === 'prince' ? 'SIM Prince' : 'SIM Assistante';
+  F = newForm('entree', {sms:pend.sms, auto:true, recu:r.amount ? String(r.amount) : '', client:r.name || '', tel:r.tel || '', compte});
+  S.view = 'saisir';
+  return true;
+}
+window.addEventListener('hashchange', () => { captureSms(); if (S.phase === 'app' && applyPendingSms()) { render(); scrollTo(0, 0); } });
 async function boot() {
+  captureSms();
   applyTheme();
   if (DEMO) {
     DB = demoDB();
@@ -390,6 +408,7 @@ async function enterApp() {
     await autoClose();
   } catch (e) { console.error(e); toast('Erreur de chargement des données'); }
   S.view = 'jour'; S.sub = 'reserves'; F = null; UI.annul = null; UI.dem = null;
+  applyPendingSms();
   S.phase = 'app'; render();
 }
 
@@ -591,7 +610,8 @@ function vSaisir() {
 function fEntree() {
   const known = creances();
   return `<div><span class="lab">Type d'entrée</span><div class="seg" role="radiogroup">${Object.entries(ST).map(([k, l]) => radio('st', k, l, F.st)).join('')}</div></div>
-  <details data-show="prestation reste evenement"><summary class="note" style="cursor:pointer">Coller un SMS de dépôt MoMo (optionnel)</summary>
+  ${F.auto ? `<div class="info">Dépôt MoMo reçu automatiquement${F.recu ? ' : ' + F_(F.recu) : ''} sur la ${esc(F.compte)}. Vérifie le client, choisis la prestation, puis valide.</div>` : ''}
+  <details data-show="prestation reste evenement" ${F.sms ? 'open' : ''}><summary class="note" style="cursor:pointer">Coller un SMS de dépôt MoMo (optionnel)</summary>
     <div class="stack" style="margin-top:8px"><textarea id="sms" placeholder="Colle ici le SMS MTN reçu">${esc(F.sms || '')}</textarea><button class="btn sm g" data-a="sms">Lire le SMS</button></div></details>
   <div data-show="reste" class="stack" style="gap:6px"><label class="fld">Code du reçu (le plus sûr) ou nom du client ci-dessous<input id="code" value="${esc(F.code || '')}" placeholder="ex. PA-2026-0012" autocapitalize="characters"></label><div id="codeInfo" class="note"></div></div>
   <div class="grid2"><label class="fld">Client<input id="client" list="dlc" value="${esc(F.client)}" required></label>
@@ -764,12 +784,14 @@ async function saveOp(statut) {
   } catch (e) { console.error(e); toast("Échec de l'enregistrement. Vérifie la connexion."); }
 }
 function parseSMS(t) {
-  const s = String(t || '');
-  const m = s.match(/(\d[\d\s.  ]*\d|\d)\s*(?:F\s?CFA|FCFA|XOF|F\b)/i);
-  const amount = m ? num(m[1].replace(/\./g, '')) : 0;
-  const n = s.match(/\bde\s+([A-ZÀ-Ÿa-zà-ÿ' .-]{2,40}?)\s*(?:\(|\d|,|\.|$)/);
-  const tel = s.match(/(\+?229)?\s?((?:\d{2}\s?){4,5})/);
-  return {amount, name:n ? n[1].trim() : '', tel:tel ? tel[2].trim() : ''};
+  const s = String(t || '').replace(/[\u00a0\u202f]/g, ' ');
+  const n2 = x => num(String(x).replace(/[.\s]/g, ''));
+  const m = s.match(/(?:Transfert|re[çc]u|d[ée]p[oô]t)\D{0,25}?(\d[\d .]*)\s*(?:F\s?CFA|FCFA|XOF|F)\b/i) || s.match(/(\d[\d .]*\d|\d)\s*(?:F\s?CFA|FCFA|XOF|F)\b/i);
+  const amount = m ? n2(m[1]) : 0;
+  const nm = s.match(/\bde\s+(.{2,60}?)\s*\(/i) || s.match(/\bde\s+([A-ZÀ-Ÿa-zà-ÿ' .-]{2,40}?)\s*(?:\d|,|\.|$)/);
+  const tl = s.match(/\((\+?\d[\d ]{7,})\)/);
+  const name = nm && !/^X+$/i.test(nm[1].trim()) ? nm[1].trim() : '';
+  return {amount, name, tel:tl ? tl[1].trim() : ''};
 }
 
 /* ---------- Créances ---------- */
