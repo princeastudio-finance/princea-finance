@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.7";
+const VERSION = "1.8";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -380,7 +380,7 @@ function applyPendingSms() {
   SS.del('pf_sms');
   const r = parseSMS(pend.sms);
   const compte = pend.sim === 'prince' ? 'SIM Prince' : 'SIM Assistante';
-  F = r.sortie ? newForm('depense', {sms:pend.sms, auto:true, montant:String(r.amount + r.frais), compte, nom:r.name || '', motif:'Envoi MoMo' + (r.name ? ' à ' + r.name : '')}) : newForm('entree', {sms:pend.sms, auto:true, recu:r.amount ? String(r.amount) : '', client:r.name || '', tel:r.tel || '', compte});
+  F = r.sortie ? newForm('depense', {sms:pend.sms, auto:true, montant:String(r.amount + r.frais), compte, nom:r.name || '', motif:'Envoi MoMo' + (r.name ? ' à ' + r.name : '')}) : newForm('entree', {sms:pend.sms, auto:true, recu:r.amount ? String(r.amount) : '', client:'', tel:'', payeur:r.name || '', payeurTel:r.tel || '', compte});
   S.view = 'saisir';
   return true;
 }
@@ -454,8 +454,8 @@ function render() {
   if (admin()) nav.push(['espace','Mon espace']);
   if (!staff() && !PVIEWS.includes(S.view)) S.view = 'programmes';
   const v = S.view;
-  const views = {jour:vJour, saisir:vSaisir, creances:vCreances, cloture:vCloture, bilan:vBilan, espace:vEspace, programmes:vProgrammes, prog:vProg, progForm:vProgForm, pdf:vPdf};
-  const isOn = k => v === k || (k === 'jour' && (v === 'cloture' || v === 'bilan')) || (k === 'programmes' && PVIEWS.includes(v));
+  const views = {jour:vJour, saisir:vSaisir, creances:vCreances, cloture:vCloture, bilan:vBilan, espace:vEspace, programmes:vProgrammes, prog:vProg, progForm:vProgForm, pdf:vPdf, recu:vRecu};
+  const isOn = k => v === k || (k === 'jour' && (v === 'cloture' || v === 'bilan' || v === 'recu')) || (k === 'programmes' && PVIEWS.includes(v));
   const j = curJ();
   const theme = LS.get('pf_theme', 'auto');
   a.innerHTML = `<div class="shell">
@@ -567,6 +567,7 @@ function opRow(o, withDate) {
     ${o.statut === 'annulee' && o.motifAnnul ? `<div class="s">Annulée : ${esc(o.motifAnnul)}</div>` : ''}</div>
     <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">${opAmt(o)}${tagOf(o)}
     ${o.statut === 'brouillon' ? `<button class="btn sm d" data-a="verif" data-id="${o.id}">Voir et valider</button>` : ''}
+    ${recuOk(o) ? `<button class="btn sm g" data-a="recu" data-id="${o.id}">Reçu client</button>` : ''}
     ${canAnn && UI.annul !== o.id ? `<button class="btn sm g" data-a="annul" data-id="${o.id}">Annuler</button>` : ''}
     ${canDem && UI.dem !== o.id ? `<button class="btn sm g" data-a="dem" data-id="${o.id}">Signaler une erreur</button>` : ''}</div></div>`;
 }
@@ -622,7 +623,7 @@ function vJour() {
 
 /* ---------- Saisie ---------- */
 function newForm(type, x = {}) {
-  return {type, step:'form', st:'prestation', client:'', tel:'', prestation:'', prix:'', recu:'', compte:'SIM Assistante', frais:'', fraisMode:'absorbe', photos:'', manuel:'', aff:type === 'depense' ? 'studio' : 'auto', note:'', motif:'', montant:'', de:'SIM Prince', vers:'SIM Assistante', touched:{}, ...(type === 'depense' ? {compte:'Caisse'} : {}), ...x};
+  return {type, step:'form', st:'prestation', client:'', tel:'', wa:'', payeur:'', payeurTel:'', prestation:'', prix:'', recu:'', compte:'SIM Assistante', frais:'', fraisMode:'absorbe', photos:'', manuel:'', aff:type === 'depense' ? 'studio' : 'auto', note:'', motif:'', montant:'', de:'SIM Prince', vers:'SIM Assistante', touched:{}, ...(type === 'depense' ? {compte:'Caisse'} : {}), ...x};
 }
 const radio = (name, v, l, cur) => `<label><input type="radio" name="${name}" value="${v}" ${String(cur) === String(v) ? 'checked' : ''}><span>${l}</span></label>`;
 const opt = (v, l, cur) => `<option value="${esc(v)}" ${String(cur) === String(v) ? 'selected' : ''}>${esc(l)}</option>`;
@@ -646,13 +647,15 @@ function fEntree() {
   <details data-show="prestation reste evenement simple" ${F.sms ? 'open' : ''}><summary class="note" style="cursor:pointer">Coller un SMS de dépôt MoMo (optionnel)</summary>
     <div class="stack" style="margin-top:8px"><textarea id="sms" placeholder="Colle ici le SMS MTN reçu">${esc(F.sms || '')}</textarea><button class="btn sm g" data-a="sms">Lire le SMS</button></div></details>
   <div data-show="reste" class="stack" style="gap:6px"><label class="fld">Code du reçu (le plus sûr) ou nom du client ci-dessous<input id="code" value="${esc(F.code || '')}" placeholder="ex. PA-2026-0012" autocapitalize="characters"></label><div id="codeInfo" class="note"></div></div>
+  ${F.payeur || F.payeurTel ? `<div class="warn" style="background:var(--ambbg);color:var(--amb);border-color:transparent"><b>Payé par (SMS MoMo) :</b> ${esc(F.payeur || 'nom masqué')}${F.payeurTel ? ' · ' + esc(F.payeurTel) : ''}<br><span class="note">Gardé pour la trace, pas sur le reçu. Écris ci-dessous le nom et le numéro du client qui réserve.</span></div>` : ''}
   <div class="grid2"><label class="fld"><span id="lclient">Client</span><input id="client" list="dlc" value="${esc(F.client)}" required></label>
-    <label class="fld">Téléphone<input id="tel" inputmode="tel" value="${esc(F.tel)}"></label></div>
+    ${phField('tel', 'Téléphone du client (sûr, sur le reçu)', F.tel)}</div>
+  <div class="grid2" data-show="prestation reste evenement">${phField('wa', 'WhatsApp du client (seulement si différent)', F.wa, 'WhatsApp : ')}<p class="note" style="align-self:end">Numéro étranger : tape « + » ou « 00 » puis l'indicatif. Sans « + », c'est un numéro du Bénin.</p></div>
   <datalist id="dlc">${known.map(e => `<option value="${esc(e.nom)}">`).join('')}</datalist>
   ${(() => { const inList = S.prestations.some(p => p.nom === F.prestation); const sel = F.prestation && !inList ? '__autre' : F.prestation; const autre = sel === '__autre' ? (F.prestaAutre || (F.prestation !== '__autre' ? F.prestation : '')) : (F.prestaAutre || '');
     return `<div data-show="prestation reste evenement reprise" class="grid2"><label class="fld">Prestation${F.st === 'reste' ? ' (optionnel)' : ''}<select id="prestation"><option value="">Choisir…</option>${S.prestations.map(p => opt(p.nom, p.nom, sel)).join('')}<option value="__autre" ${sel === '__autre' ? 'selected' : ''}>Autre (écrire)…</option></select></label>
     <div id="autreW" class="stack" style="gap:6px" ${sel === '__autre' ? '' : 'hidden'}><label class="fld">Écris la prestation<input id="prestaAutre" value="${esc(autre)}"></label>${admin() ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut)"><input type="checkbox" id="addListe" style="width:18px;height:18px;accent-color:#b0102a" ${F.addListe ? 'checked' : ''}> L'ajouter à ma liste</label>` : ''}</div></div>`; })()}
-  <div class="grid2" data-show="prestation evenement"><label class="fld">Date du rendez-vous (optionnel)<input id="rdvDate" type="date" value="${esc(F.rdvDate || '')}"></label>
+  <div class="grid2" data-show="prestation evenement"><label class="fld">Date du rendez-vous (pour le reçu)<input id="rdvDate" type="date" value="${esc(F.rdvDate || '')}"></label>
     <label class="fld">Heure du rendez-vous<input id="rdvHeure" type="time" value="${esc(F.rdvHeure || '')}"></label></div>
   <div class="grid2">
     <label class="fld" data-show="prestation evenement reprise"><span id="lprix">Montant de la séance (prix convenu)</span><input id="prix" inputmode="numeric" value="${esc(F.prix)}"></label>
@@ -784,7 +787,7 @@ function vVerif() {
   const o = F, c = calc(o);
   const L = (a, b) => b === '' || b == null ? '' : `<div class="l"><span class="note">${a}</span><span style="text-align:right;font-weight:500">${b}</span></div>`;
   let det = '';
-  if (o.type === 'entree') det = L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(o.tel) : '')) + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos + ${fmt(o.manuel)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
+  if (o.type === 'entree') det = L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos + ${fmt(o.manuel)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
   else if (o.type === 'depense') det = L('Motif', esc(o.motif)) + L('Nom', esc(o.nom || '')) + L('Montant', F_(o.montant)) + L('Payé depuis', esc(o.compte)) + L('Réserve', esc(AFFL(o)));
   else det = L('De', esc(o.de)) + L('Vers', esc(o.vers)) + L('Montant', F_(o.montant)) + L('Frais', F_(o.frais));
   return `<h1 class="t">Vérifier et valider</h1>
@@ -797,7 +800,7 @@ function vVerif() {
 async function saveOp(statut) {
   if (statut === 'validee' && !($('#chk') || {}).checked) { toast('Coche « J\'ai vérifié » avant de valider.'); return; }
   const o = F; const base = {type:o.type, note:o.note || ''};
-  if (o.type === 'entree') Object.assign(base, {st:o.st, client:String(o.client).trim() || (o.st === 'simple' ? 'Entrée simple' : ''), tel:o.tel || '', prestation:prestaOf(o), prix:num(o.prix), ref:o.st === 'reste' ? (o.ref || '') : ''}, (o.st === 'prestation' || o.st === 'evenement') ? {rdvDate:o.rdvDate || '', rdvHeure:o.rdvHeure || ''} : {}, o.st === 'reprise' ? {} : {recu:num(o.recu), compte:o.compte, frais:o.compte !== 'Caisse' ? num(o.frais) : 0, fraisMode:o.fraisMode, photos:o.st === 'simple' ? 0 : num(o.photos), manuel:num(o.manuel), aff:o.aff});
+  if (o.type === 'entree') Object.assign(base, {st:o.st, client:String(o.client).trim() || (o.st === 'simple' ? 'Entrée simple' : ''), tel:o.tel || '', wa:o.wa || '', payeur:o.payeur || '', payeurTel:o.payeurTel || '', prestation:prestaOf(o), prix:num(o.prix), ref:o.st === 'reste' ? (o.ref || '') : ''}, (o.st === 'prestation' || o.st === 'evenement') ? {rdvDate:o.rdvDate || '', rdvHeure:o.rdvHeure || ''} : {}, o.st === 'reprise' ? {} : {recu:num(o.recu), compte:o.compte, frais:o.compte !== 'Caisse' ? num(o.frais) : 0, fraisMode:o.fraisMode, photos:o.st === 'simple' ? 0 : num(o.photos), manuel:num(o.manuel), aff:o.aff});
   else if (o.type === 'depense') Object.assign(base, {motif:String(o.motif).trim(), nom:String(o.nom || '').trim(), montant:num(o.montant), compte:o.compte, aff:o.aff}, o.aff === 'multi' ? {parts:partsOf(o)} : {});
   else Object.assign(base, {de:o.de, vers:o.vers, montant:num(o.montant), frais:num(o.frais)});
   if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || nextCode();
@@ -817,7 +820,8 @@ async function saveOp(statut) {
     const pc = statut === 'validee' ? await autoProg(base, o.editingId || base.id) : false;
     await log(statut === 'validee' ? 'Opération validée' : 'Brouillon enregistré', `${opTitle(base)} · ${o.type === 'entree' ? fmt(base.recu || base.prix) : fmt(base.montant)} F`);
     toast((statut === 'validee' ? 'Opération validée ✓' : 'Brouillon enregistré') + (base.code ? ' · Code du reçu : ' + base.code : '') + (pc ? ' · Programme créé' : ''));
-    F = null; S.view = 'jour'; render(); scrollTo(0, 0);
+    F = null; S.view = 'jour';
+    if (!(statut === 'validee' && await openRecu(o.editingId || base.id))) { render(); scrollTo(0, 0); }
   } catch (e) { console.error(e); toast("Échec de l'enregistrement. Vérifie la connexion."); }
 }
 function parseSMS(t) {
@@ -1014,7 +1018,7 @@ async function autoProg(o, opId) {
   if (o.type !== 'entree' || !(o.st === 'prestation' || o.st === 'evenement') || !o.client) return false;
   if (S.progs.some(p => p.opId === opId)) return false;
   const type = guessType(o.prestation, o.st);
-  const p = {id:uid(), client:o.client, tel:o.tel || '', prestation:o.prestation || '', type, lieu:type === 'studio' || type === 'video' ? 'Studio' : '', date:o.rdvDate || '', heure:o.rdvHeure || '', nbPhotos:num(o.photos) || '', nbVideos:'', equipe:[], livraison:'', note:'', code:o.code || '', opId, aCompleter:true, statut:'prevu', reprises:0, creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Depuis la saisie' + (o.code ? ' · ' + o.code : '')}]};
+  const p = {id:uid(), client:o.client, tel:o.tel || '', wa:o.wa || '', prestation:o.prestation || '', type, lieu:type === 'studio' || type === 'video' ? 'Studio' : '', date:o.rdvDate || '', heure:o.rdvHeure || '', nbPhotos:num(o.photos) || '', nbVideos:'', equipe:[], livraison:'', note:'', code:o.code || '', opId, aCompleter:true, statut:'prevu', reprises:0, creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Depuis la saisie' + (o.code ? ' · ' + o.code : '')}]};
   try { await DB.add('progs', p); S.progs.push(p); return true; } catch (e) { console.warn(e); return false; }
 }
 async function progStep(p, s, extra = {}) {
@@ -1105,7 +1109,7 @@ function vProg() {
   <div class="cols"><div class="stack">
     <div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.prestation || PT[p.type] || '')}</b>${enRetard(p) ? '<span class="pchip c-ret">En retard</span>' : `<span class="pchip ${c}">${l}</span>`}</div>
       ${L('Type', esc(PT[p.type] || ''))}${L('Date et heure', p.date ? esc(dLy(p.date)) + (p.heure ? ' · ' + esc(hL(p.heure)) : '') : '<span class="neg">À fixer</span>')}${L('Lieu', esc(p.lieu || ''))}${L('Photos prévues', p.nbPhotos ? String(num(p.nbPhotos)) : '')}${L('Vidéos prévues', p.nbVideos ? String(num(p.nbVideos)) : '')}
-      ${L('Équipe', (p.equipe || []).length ? esc(p.equipe.join(', ')) : '<span class="neg">À définir</span>')}${L('Livraison promise', p.livraison ? esc(dLy(p.livraison)) : '')}${staff() ? L('Téléphone', esc(p.tel || '')) + L('Code', esc(p.code || '')) : ''}${L('Reprises', num(p.reprises) ? num(p.reprises) + ' fois' : '')}${p.note ? L('Note', esc(p.note)) : ''}${ponct}
+      ${L('Équipe', (p.equipe || []).length ? esc(p.equipe.join(', ')) : '<span class="neg">À définir</span>')}${L('Livraison promise', p.livraison ? esc(dLy(p.livraison)) : '')}${staff() ? L('Téléphone', esc(telAff(p.tel))) + (p.wa ? L('WhatsApp', esc(telAff(p.wa))) : '') + L('Code', esc(p.code || '')) : ''}${L('Reprises', num(p.reprises) ? num(p.reprises) + ' fois' : '')}${p.note ? L('Note', esc(p.note)) : ''}${ponct}
       ${staff() ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(p.id)}">${p.aCompleter ? 'Compléter' : 'Modifier'}</button></div>` : ''}</div>
     ${A_.length ? `<div class="card stack"><h2>Que s'est-il passé ?</h2><div class="btns">${A_.join('')}</div>${next ? `<div class="note">Étape suivante : ${next}</div>` : ''}</div>` : ''}
     ${repBox}
@@ -1119,7 +1123,8 @@ function vProgForm() {
   return `<a href="#" class="note" data-a="${f.id ? 'progOpen' : 'nav'}" data-v="programmes" data-id="${esc(f.id || '')}">‹ Retour</a>
   <h1 class="t" style="margin-top:8px">${f.id ? 'Modifier le programme' : 'Nouveau programme'}</h1>
   <div class="cols"><form id="pform" class="card stack" onsubmit="return false" autocomplete="off">
-    <div class="grid2"><label class="fld">Client<input id="pf_client" value="${v('client')}"></label><label class="fld">Téléphone (optionnel)<input id="pf_tel" inputmode="tel" value="${v('tel')}"></label></div>
+    <div class="grid2"><label class="fld">Client<input id="pf_client" value="${v('client')}"></label>${phField('pf_tel', 'Téléphone du client (optionnel)', f.tel)}</div>
+    ${phField('pf_wa', 'WhatsApp du client (seulement si différent)', f.wa, 'WhatsApp : ')}
     <div class="grid2"><label class="fld">Type<select id="pf_type">${Object.entries(PT).map(([k, l]) => opt(k, l, f.type || 'studio')).join('')}</select></label><label class="fld">Prestation ou nom de l'événement<input id="pf_prestation" list="dlp" value="${v('prestation')}"></label></div>
     <datalist id="dlp">${S.prestations.map(p => `<option value="${esc(p.nom)}">`).join('')}</datalist>
     <div class="grid2"><label class="fld">Date<input id="pf_date" type="date" value="${v('date')}"></label><label class="fld">Heure<input id="pf_heure" type="time" value="${v('heure')}"></label></div>
@@ -1255,7 +1260,7 @@ const PA = {
   progSave: async () => {
     const f = readPF();
     if (!String(f.client || '').trim()) { toast('Indique le nom du client.'); return; }
-    const d = {client:f.client.trim(), tel:f.tel || '', type:f.type, prestation:(f.prestation || '').trim(), date:f.date || '', heure:f.heure || '', lieu:(f.lieu || '').trim(), nbPhotos:num(f.nbPhotos) || '', nbVideos:num(f.nbVideos) || '', equipe:f.equipe, livraison:f.livraison || '', note:(f.note || '').trim(), aCompleter:false};
+    const d = {client:f.client.trim(), tel:f.tel || '', wa:f.wa || '', type:f.type, prestation:(f.prestation || '').trim(), date:f.date || '', heure:f.heure || '', lieu:(f.lieu || '').trim(), nbPhotos:num(f.nbPhotos) || '', nbVideos:num(f.nbVideos) || '', equipe:f.equipe, livraison:f.livraison || '', note:(f.note || '').trim(), aCompleter:false};
     if (f.id) {
       const p = S.progs.find(x => x.id === f.id);
       d.etapes = [...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO()}];
@@ -1277,12 +1282,218 @@ const PA = {
   pdfSave: () => { const a = document.createElement('a'); a.href = URL.createObjectURL(UI.pdf.blob); a.download = UI.pdf.name; document.body.appendChild(a); a.click(); a.remove(); toast('PDF téléchargé : envoie-le dans le groupe WhatsApp.'); }
 };
 
+/* ---------- Reçu client ---------- */
+const CC = {'1':'États-Unis / Canada','7':'Russie','20':'Égypte','27':'Afrique du Sud','30':'Grèce','31':'Pays-Bas','32':'Belgique','33':'France','34':'Espagne','39':'Italie','41':'Suisse','44':'Royaume-Uni','49':'Allemagne','55':'Brésil','61':'Australie','81':'Japon','86':'Chine','90':'Turquie','91':'Inde','212':'Maroc','213':'Algérie','216':'Tunisie','218':'Libye','220':'Gambie','221':'Sénégal','222':'Mauritanie','223':'Mali','224':'Guinée','225':"Côte d'Ivoire",'226':'Burkina Faso','227':'Niger','228':'Togo','229':'Bénin','230':'Maurice','231':'Liberia','232':'Sierra Leone','233':'Ghana','234':'Nigeria','235':'Tchad','236':'Centrafrique','237':'Cameroun','238':'Cap-Vert','240':'Guinée équatoriale','241':'Gabon','242':'Congo','243':'RD Congo','244':'Angola','245':'Guinée-Bissau','250':'Rwanda','251':'Éthiopie','253':'Djibouti','254':'Kenya','255':'Tanzanie','256':'Ouganda','257':'Burundi','258':'Mozambique','260':'Zambie','261':'Madagascar','263':'Zimbabwe','269':'Comores','351':'Portugal','352':'Luxembourg','353':'Irlande','971':'Émirats arabes unis','966':'Arabie saoudite','974':'Qatar','972':'Israël','961':'Liban'};
+// Numéro avec « + » ou « 00 » : indicatif gardé (tous les pays). Sans : numéro du Bénin (+229, « 01 » devant un ancien numéro à 8 chiffres).
+function phone(t) {
+  const raw = String(t || '').trim(); if (!raw) return null;
+  let d = raw.replace(/\D/g, ''); const intl = /^(\+|00)/.test(raw);
+  if (raw.startsWith('00')) d = d.slice(2);
+  if (!d) return null;
+  if (!intl || d.startsWith('229')) {
+    let n = d.startsWith('229') && (intl || d.length > 10) ? d.slice(3) : d;
+    if (n.length === 8) n = '01' + n;
+    return {e:'229' + n, aff:'+229 ' + n.replace(/(\d{2})(?=\d)/g, '$1 '), pays:'Bénin', ok:n.length === 10};
+  }
+  const cc = [3, 2, 1].map(k => d.slice(0, k)).find(c => CC[c]);
+  const rest = cc ? d.slice(cc.length) : d;
+  return {e:d, aff:'+' + (cc ? cc + ' ' : '') + rest.replace(/(\d{3})(?=\d{4})/g, '$1 '), pays:cc ? CC[cc] : 'pays non reconnu', ok:!!cc && d.length >= 8 && d.length <= 15};
+}
+const phint = (t, lab = '') => { const p = phone(t); return !p ? '' : p.ok ? `→ ${lab}${p.aff} (${p.pays})` : `⚠ Numéro à vérifier : ${p.aff}${p.pays === 'Bénin' ? ' (il faut 10 chiffres au Bénin)' : ' · tape « + » puis l\'indicatif du pays'}`; };
+const telAff = t => { const p = phone(t); return p && p.ok ? p.aff : String(t || ''); };
+const waNum = t => { const p = phone(t); return p && p.ok ? p.e : ''; };
+function phField(id, label, val, lab) { return `<label class="fld">${label}<input id="${id}" inputmode="tel" value="${esc(val || '')}"><span class="note phint" data-for="${id}" data-lab="${esc(lab || '')}" style="font-weight:600;color:var(--grn)">${esc(phint(val, lab))}</span></label>`; }
+document.addEventListener('input', e => { const h = document.querySelector(`.phint[data-for="${e.target.id}"]`); if (h) h.textContent = phint(e.target.value, h.dataset.lab); });
+
+const recuOk = o => o && o.type === 'entree' && o.statut === 'validee' && ['prestation', 'reste', 'evenement'].includes(o.st);
+const recuNo = o => 'REC-' + new Date(o.date).getFullYear() + '-' + String(o.id).slice(-5).toUpperCase();
+const modeOf = o => o.compte === 'Caisse' ? 'Espèces' : 'Mobile Money';
+function recuOrig(o) { const k = ckey(o.client); return o.st === 'reste' ? (findCode(o.ref) || S.ops.filter(x => x.statut === 'validee' && x.type === 'entree' && ckey(x.client) === k && cOf(x).du > 0 && x.date <= o.date).sort((a, b) => a.date < b.date ? 1 : -1)[0]) : null; }
+function recuProg(o) { const orig = recuOrig(o); return S.progs.find(p => p.opId === o.id) || (orig && S.progs.find(p => p.opId === orig.id)) || null; }
+// Infos du client et de son programme : la fiche du programme fait foi, sinon l'opération.
+function recuInfo(o) {
+  const orig = recuOrig(o) || {}, p = recuProg(o) || {}, fx = {};
+  const pick = k => fx[k] ?? (p[k] || o[k] || orig[k] || '');
+  return {client:fx.client ?? (p.client || o.client || ''), tel:pick('tel'), wa:pick('wa'), prestation:fx.prestation ?? (p.prestation || o.prestation || orig.prestation || ''),
+    date:fx.date ?? (p.date || o.rdvDate || orig.rdvDate || ''), heure:fx.heure ?? (p.heure || o.rdvHeure || orig.rdvHeure || ''), lieu:fx.lieu ?? (p.lieu || ''),
+    nbPhotos:fx.nbPhotos ?? (p.nbPhotos || o.photos || ''), nbVideos:fx.nbVideos ?? (p.nbVideos || ''), payeur:o.payeur || '', payeurTel:o.payeurTel || '', prog:p.id ? p : null};
+}
+function recuManque(o, i) {
+  const m = [];
+  if (!String(i.client).trim()) m.push('le nom du client');
+  const p = phone(i.tel); if (!p) m.push('le téléphone du client'); else if (!p.ok) m.push('un téléphone du client valide');
+  if (i.wa && !(phone(i.wa) || {}).ok) m.push('un numéro WhatsApp valide (ou laisse la case vide)');
+  if (!String(i.prestation).trim()) m.push('la prestation');
+  if (o.st !== 'reste' && !i.date) m.push('la date du rendez-vous');
+  return m;
+}
+function recuData(o) {
+  const c = cOf(o), k = ckey(o.client), orig = recuOrig(o), i = recuInfo(o);
+  let du = 0, paye = 0;
+  for (const x of S.ops) if (x.statut === 'validee' && x.type === 'entree' && x.client && ckey(x.client) === k && x.date <= o.date) { const cx = cOf(x); du += cx.du; paye += cx.paye; }
+  const reste = Math.max(0, du - paye);
+  return {...i, no:recuNo(o), emis:new Date(o.date).toLocaleDateString('fr-FR'), code:o.code || o.ref || (orig && orig.code) || '',
+    prix:o.st === 'reste' ? (orig ? num(orig.prix) : 0) : num(o.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, aPrix:!(o.st === 'evenement' && !num(o.prix)),
+    label:o.st === 'reste' ? 'Paiement reçu' : reste > 0 ? 'Avance reçue' : 'Montant payé'};
+}
+async function buildRecu(o) {
+  const d = recuData(o);
+  const W = 1240, pad = 80, FF = "'DM Sans', Arial, sans-serif";
+  const q = [num(d.nbPhotos) ? num(d.nbPhotos) + ' photo' + (num(d.nbPhotos) > 1 ? 's' : '') : '', num(d.nbVideos) ? num(d.nbVideos) + ' vidéo' + (num(d.nbVideos) > 1 ? 's' : '') : ''].filter(Boolean).join(' + ');
+  const row3 = d.lieu || q;
+  const H = 1450 + (row3 ? 130 : 0) + (d.aPrix ? 0 : -140);
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+  try { await document.fonts.ready; } catch {}
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  try { const im = new Image(); im.src = LOGO_N; await im.decode(); const w = W * 0.78, h = w * im.height / im.width; g.globalAlpha = 0.06; g.drawImage(im, (W - w) / 2, 250 + (H - 370) * 0.58 - h / 2, w, h); g.globalAlpha = 1; } catch (e) { console.warn(e); }
+  g.fillStyle = '#b0102a'; g.fillRect(0, 0, W, 230);
+  g.fillStyle = '#fff'; g.font = `700 66px ${FF}`; g.fillText('PrinceA Studio', pad, 118);
+  g.fillStyle = '#f5d0d6'; g.font = `400 34px ${FF}`; g.fillText('Osez Briller', pad, 172);
+  g.textAlign = 'right'; g.fillText('Reçu n°', W - pad, 104); g.fillStyle = '#fff'; g.font = `700 44px ${FF}`; g.fillText(d.no, W - pad, 160); g.textAlign = 'left';
+  const fit = (t, max, font) => { g.font = font; let s = String(t); while (s.length > 1 && g.measureText(s).width > max) s = s.slice(0, -2) + '…'; return s; };
+  let y = 320;
+  g.fillStyle = '#5c5c5c'; g.font = `400 30px ${FF}`; g.fillText('Émis le ' + d.emis, pad, y); g.textAlign = 'right'; g.fillText('Akpakpa Sénadé, Cotonou', W - pad, y); g.textAlign = 'left';
+  const cell = (x, yy, k, v) => { g.fillStyle = '#5c5c5c'; g.font = `400 28px ${FF}`; g.fillText(k, x, yy); g.fillStyle = '#111'; g.fillText(fit(v || '—', (W - 2 * pad) / 2 - 30, `700 38px ${FF}`), x, yy + 48); };
+  const half = pad + (W - 2 * pad) / 2 + 20;
+  y += 90; cell(pad, y, 'Client', d.client); cell(half, y, 'Téléphone', telAff(d.tel));
+  y += 130; cell(pad, y, 'Prestation', d.prestation); cell(half, y, d.date ? 'Rendez-vous' : 'Code à rappeler', d.date ? dLy(d.date) + (d.heure ? ' · ' + hL(d.heure) : '') : d.code);
+  if (row3) { y += 130; if (d.lieu) cell(pad, y, 'Lieu', d.lieu); if (q) cell(d.lieu ? half : pad, y, 'Prévu', q); }
+  y += 110; g.fillStyle = '#ededed'; g.fillRect(pad, y, W - 2 * pad, 2);
+  const line = (k, v, bold) => { y += 68; g.fillStyle = '#5c5c5c'; g.font = `400 34px ${FF}`; g.fillText(k, pad, y); g.textAlign = 'right'; g.fillStyle = '#111'; g.font = `${bold ? 700 : 500} 34px ${FF}`; g.fillText(v, W - pad, y); g.textAlign = 'left'; };
+  if (d.aPrix && d.prix) line('Montant de la prestation', F_(d.prix));
+  line(d.label, F_(d.recu));
+  line('Mode de paiement', d.mode, true);
+  if (d.aPrix) {
+    y += 50; const bh = 110; g.fillStyle = '#f2f2f2'; g.beginPath(); g.roundRect ? g.roundRect(pad, y, W - 2 * pad, bh, 18) : g.rect(pad, y, W - 2 * pad, bh); g.fill();
+    g.fillStyle = '#111'; g.font = `700 38px ${FF}`; g.fillText('Reste à payer', pad + 30, y + 68);
+    g.textAlign = 'right'; g.fillStyle = d.reste ? '#b0102a' : '#1d6b3c'; g.font = `700 52px ${FF}`; g.fillText(d.reste ? F_(d.reste) : '0 F ✓', W - pad - 30, y + 72); g.textAlign = 'left';
+    y += bh;
+  }
+  const tag = !d.aPrix ? 'Paiement reçu' : d.reste === 0 ? 'Prestation soldée' : d.date ? 'Rendez-vous confirmé' : 'Paiement enregistré';
+  y += 60; g.font = `600 28px ${FF}`; const tw = g.measureText(tag).width + 44;
+  g.fillStyle = d.reste === 0 && d.aPrix ? '#e9f5ee' : '#fcebeb'; g.beginPath(); g.roundRect ? g.roundRect(pad, y, tw, 52, 16) : g.rect(pad, y, tw, 52); g.fill();
+  g.fillStyle = d.reste === 0 && d.aPrix ? '#1d6b3c' : '#791f1f'; g.fillText(tag, pad + 22, y + 36);
+  y += 110; g.fillStyle = '#5c5c5c'; g.font = `400 28px ${FF}`;
+  g.fillText(d.reste > 0 ? (d.date ? 'Le reste est à régler le jour de la séance. Merci pour votre confiance.' : 'Le reste est à régler avant la livraison. Merci pour votre confiance.') : 'Merci pour votre confiance.', pad, y);
+  if (d.code && d.date) { y += 46; g.fillText('Code à rappeler pour les paiements : ' + d.code, pad, y); }
+  g.fillStyle = '#111'; g.fillRect(0, H - 90, W, 90); g.fillStyle = '#b3b3b3'; g.font = `400 28px ${FF}`; g.fillText('RCCM RB/COT/20 A 62379 · IFU 0202011834818', pad, H - 36);
+  const url = cv.toDataURL('image/jpeg', 0.9);
+  const bin = atob(url.split(',')[1]); const bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const txt = `Bonjour ${d.client}, voici votre reçu PrinceA Studio n° ${d.no}.\n${d.prestation ? d.prestation + '\n' : ''}${d.label} : ${F_(d.recu)} (${d.mode})${d.aPrix ? '\nReste à payer : ' + F_(d.reste) : ''}${d.date ? '\nRendez-vous : ' + dLy(d.date) + (d.heure ? ' à ' + hL(d.heure) : '') + (d.lieu ? ', ' + d.lieu : '') : ''}${d.code ? '\nCode à rappeler : ' + d.code : ''}\nMerci pour votre confiance.`;
+  return {url, blob:jpegPDF(bytes, W, H), name:`Recu ${d.no} ${d.client.replace(/[^\p{L}\p{N} _.-]/gu, '')}.pdf`, d, txt, wa:waNum(d.wa || d.tel), waAff:telAff(d.wa || d.tel)};
+}
+async function openRecu(id) { const o = S.ops.find(x => x.id === id); if (!recuOk(o)) return false; UI.rv = {opId:id, ok:false, edit:null}; UI.recuDoc = null; S.view = 'recu'; render(); scrollTo(0, 0); return true; }
+function vRecu() {
+  const o = S.ops.find(x => x.id === (UI.rv || {}).opId); if (!o) { S.view = 'jour'; return vJour(); }
+  const r = UI.recuDoc, ed = UI.rv.edit;
+  if (o.statut !== 'validee') return `<a href="#" class="note" data-a="nav" data-v="jour">‹ Accueil</a><h1 class="t" style="margin-top:8px">Reçu bloqué</h1><div class="card"><p>${o.statut === 'annul_dem' ? `Une erreur sur le paiement a été signalée par ${esc(o.demandePar || '')} : « ${esc(o.motifDemande || '')} ». Le reçu ne peut pas être envoyé tant que Prince n'a pas tranché.` : 'Ce paiement a été annulé : son reçu ne peut plus être envoyé.'}</p></div>`;
+  const d = recuData(o), man = recuManque(o, d), prog = recuProg(o) || (o.st === 'reste' ? null : 'creer');
+  const L = (a, b, bad) => `<div class="l"><span class="note">${a}</span><span style="text-align:right;font-weight:500" class="${bad ? 'neg' : ''}">${b}</span></div>`;
+  const tp = phone(d.tel), wp = phone(d.wa);
+  const qte_ = [num(d.nbPhotos) ? num(d.nbPhotos) + ' photo(s)' : '', num(d.nbVideos) ? num(d.nbVideos) + ' vidéo(s)' : ''].filter(Boolean).join(' + ');
+  const btn = (k, l) => ed ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="rvEdit" data-k="${k}">${l}</button></div>`;
+  const cancel = `<button class="btn g" data-a="rvEdit" data-k="">Annuler</button>`;
+  const fClient = `<form id="rvform" class="stack" onsubmit="return false" autocomplete="off" style="margin-top:10px">
+    <label class="fld">Nom du client (la personne qui réserve)<input id="rv_client" value="${esc(d.client)}"></label>
+    ${phField('rv_tel', 'Téléphone du client (sûr, sur le reçu)', d.tel)}${phField('rv_wa', 'WhatsApp du client (seulement si différent)', d.wa, 'WhatsApp : ')}
+    <p class="note">Le changement s'applique partout : tous les paiements de ce client, ses créances et ses programmes. L'ancienne et la nouvelle valeur sont notées dans le journal.</p>
+    <div class="btns"><button class="btn p" data-a="rvClient">Enregistrer la correction</button>${cancel}</div></form>`;
+  const fProg = `<form id="rvform" class="stack" onsubmit="return false" autocomplete="off" style="margin-top:10px">
+    <label class="fld">Prestation<input id="rv_prestation" list="dlp2" value="${esc(d.prestation)}"></label><datalist id="dlp2">${S.prestations.map(p => `<option value="${esc(p.nom)}">`).join('')}</datalist>
+    <div class="grid2"><label class="fld">Date du rendez-vous<input id="rv_date" type="date" value="${esc(d.date)}"></label><label class="fld">Heure<input id="rv_heure" type="time" value="${esc(d.heure)}"></label></div>
+    <label class="fld">Lieu<input id="rv_lieu" value="${esc(d.lieu)}" placeholder="Studio, Hôtel du Lac…"></label>
+    <div class="grid2"><label class="fld">Nombre de photos (si connu)<input id="rv_nbPhotos" inputmode="numeric" value="${esc(d.nbPhotos)}"></label><label class="fld">Nombre de vidéos (si connu)<input id="rv_nbVideos" inputmode="numeric" value="${esc(d.nbVideos)}"></label></div>
+    <p class="note">Le changement s'applique au programme du client (page Programmes) et au rendez-vous enregistré. Il est noté dans le journal.</p>
+    <div class="btns"><button class="btn p" data-a="rvProg">Enregistrer la correction</button>${cancel}</div></form>`;
+  const fPay = admin() ? `<div class="stack" style="margin-top:10px"><p class="note">Un paiement validé ne se modifie pas : on l'annule, puis on le ressaisit correctement. L'ancien reste visible comme « annulé ».</p>
+    <label class="fld">Motif de l'annulation<input id="rv_motif" placeholder="ex. montant erroné, mauvais compte…"></label>
+    <div class="btns"><button class="btn p" data-a="rvResaisir">Annuler et ressaisir le paiement</button>${cancel}</div></div>`
+    : `<div class="stack" style="margin-top:10px"><label class="fld">Quelle est l'erreur sur le paiement ?<input id="rv_motif" placeholder="ex. le client a envoyé 15 000 et non 25 000"></label>
+    <p class="note">Prince reçoit la demande. En attendant, ce paiement ne compte plus et le reçu ne peut pas être envoyé.</p>
+    <div class="btns"><button class="btn p" data-a="rvSignal">Signaler à Prince</button>${cancel}</div></div>`;
+  const hist = (o.corrections || []).map(c => `<div class="s">✎ ${esc(c.parNom)} · ${dL(c.quand)} ${tL(c.quand)} : ${esc(c.txt)}</div>`).join('');
+  const lock = ed ? 'opacity:.45' : '';
+  return `<a href="#" class="note" data-a="nav" data-v="jour">‹ Accueil</a>
+  <h1 class="t" style="margin-top:8px">${r ? 'Reçu client vérifié' : 'Vérifier le reçu'}</h1>
+  <div class="cols"><div class="stack">
+    <p class="note">Cet écran sert à vérifier ce qui a été enregistré. Une correction, s'il en faut une, se fait bloc par bloc et s'applique partout.</p>
+    ${d.payeur || d.payeurTel ? `<div class="warn" style="background:var(--ambbg);color:var(--amb);border-color:transparent"><b>Payé par (SMS MoMo) :</b> ${esc(d.payeur || 'nom masqué')}${d.payeurTel ? ' · ' + esc(d.payeurTel) : ''}<br><span class="note">Gardé pour la trace. N'apparaît pas sur le reçu.</span></div>` : ''}
+    <div class="card"><h2>1. Le client</h2>${L('Nom', esc(d.client) || '<b>manquant</b>', !d.client)}${L('Téléphone (sur le reçu)', tp ? esc(tp.aff) + (tp.ok ? ' <span class="note">(' + esc(tp.pays) + ')</span>' : ' ⚠') : '<b>manquant</b>', !tp || !tp.ok)}${L('WhatsApp', d.wa ? esc(wp ? wp.aff : d.wa) + (wp && wp.ok ? '' : ' ⚠') : '<span class="note">même numéro que le téléphone</span>', d.wa && !(wp && wp.ok))}
+      ${ed === 'client' ? fClient : btn('client', 'Corriger le client')}</div>
+    <div class="card"><h2>2. Son programme</h2>${L('Prestation', esc(d.prestation) || '<b>manquante</b>', !d.prestation)}${L('Rendez-vous', d.date ? esc(dLy(d.date)) + (d.heure ? ' · ' + esc(hL(d.heure)) : '') : (o.st === 'reste' ? '<span class="note">non indiqué</span>' : '<b>date manquante</b>'), !d.date && o.st !== 'reste')}${L('Lieu', esc(d.lieu) || '<span class="note">non indiqué</span>')}${L('Prévu', esc(qte_) || '<span class="note">non indiqué</span>')}
+      ${ed === 'prog' ? fProg : prog ? btn('prog', 'Corriger le programme') : '<p class="note">Pas de programme lié à ce paiement.</p>'}</div>
+    <div class="card"><h2>3. Le paiement</h2>${d.aPrix && d.prix ? L('Montant de la prestation', F_(d.prix)) : ''}${L(d.label, F_(d.recu))}${L('Mode de paiement', esc(d.mode))}${d.aPrix ? L('Reste à payer', F_(d.reste)) : ''}
+      ${ed === 'pay' ? fPay : btn('pay', admin() ? 'Annuler et ressaisir le paiement' : 'Signaler une erreur sur le paiement')}</div>
+    ${hist ? `<div class="card"><h2>Corrections faites</h2>${hist}</div>` : ''}
+    ${man.length ? `<div class="warn"><b>Impossible d'envoyer le reçu pour l'instant.</b> Il manque : ${man.join(', ')}. Corrige le bloc concerné.</div>` : ''}
+    ${!r ? `<label style="display:flex;gap:10px;align-items:flex-start;font-size:15px;${man.length || ed ? 'opacity:.45' : ''}"><input type="checkbox" id="rvChk" ${man.length || ed ? 'disabled' : ''} style="width:22px;height:22px;margin:2px 0 0;accent-color:#b0102a;flex:none"> J'ai vérifié : le nom, le numéro, le programme et le paiement sont conformes.</label>` : `<div class="note ok">✓ Vérifié par ${esc(S.me.nom)} à ${tL(UI.rv.at)}</div>`}
+  </div>
+  <div class="stack" style="${lock}">${r ? `<img class="pdfprev" alt="Aperçu du reçu" src="${r.url}">` : `<div class="card"><p class="note">L'aperçu du reçu apparaît ici une fois les informations vérifiées.</p></div>`}
+    <button class="btn wa" data-a="recuShare" ${r ? '' : 'disabled style="opacity:.45;pointer-events:none"'}>Envoyer le reçu (PDF) sur WhatsApp</button>
+    <a class="btn" ${r && r.wa ? `href="https://wa.me/${r.wa}?text=${encodeURIComponent(r.txt)}" target="_blank" rel="noopener"` : 'style="opacity:.45;pointer-events:none"'}>Écrire au client sur WhatsApp${r && r.wa ? ' (' + esc(r.waAff) + ')' : ''}</a>
+    <button class="btn g" data-a="recuSave" ${r ? '' : 'disabled style="opacity:.45;pointer-events:none"'}>Télécharger le PDF</button>
+    <p class="note">« Envoyer le reçu » ouvre le partage du téléphone : choisis WhatsApp, puis le client.</p></div></div>`;
+}
+const chg = (lab, a, b) => String(a || '') === String(b || '') ? '' : `${lab} : « ${a || 'vide'} » → « ${b || 'vide'} »`;
+async function addCorr(o, txt) { const c = {quand:nowISO(), par:S.me.email, parNom:S.me.nom, txt}; const corrections = [...(o.corrections || []), c]; await DB.update('ops', o.id, {corrections}); o.corrections = corrections; }
+async function rvClient() {
+  const o = S.ops.find(x => x.id === UI.rv.opId), v = k => (($('#rv_' + k) || {}).value || '').trim();
+  const d = recuInfo(o), n = {client:v('client'), tel:v('tel'), wa:v('wa')};
+  if (!n.client) { toast('Le nom du client ne peut pas être vide.'); return; }
+  if (n.wa && phone(n.wa) && phone(n.tel) && phone(n.wa).e === phone(n.tel).e) n.wa = '';
+  const txt = [chg('Nom', d.client, n.client), chg('Téléphone', d.tel, n.tel), chg('WhatsApp', d.wa, n.wa)].filter(Boolean).join(' · ');
+  if (!txt) { UI.rv.edit = null; render(); return; }
+  const k = ckey(o.client);
+  for (const x of S.ops) if (x.type === 'entree' && x.client && ckey(x.client) === k && (x.statut === 'validee' || x.statut === 'brouillon')) {
+    const p = {client:n.client, tel:n.tel, wa:n.wa}; await DB.update('ops', x.id, p); Object.assign(x, p);
+  }
+  for (const p of S.progs) if (ckey(p.client) === k || p.opId === o.id) { const q = {client:n.client, tel:n.tel, wa:n.wa}; await DB.update('progs', p.id, q); Object.assign(p, q); }
+  await addCorr(o, txt); await log('Correction du client', `${recuNo(o)} · ${txt}`);
+  UI.rv.edit = null; UI.recuDoc = null; toast('Client corrigé partout'); render();
+}
+async function rvProg() {
+  const o = S.ops.find(x => x.id === UI.rv.opId), v = k => (($('#rv_' + k) || {}).value || '').trim();
+  const d = recuInfo(o), n = {prestation:v('prestation'), date:v('date'), heure:v('heure'), lieu:v('lieu'), nbPhotos:num(v('nbPhotos')) || '', nbVideos:num(v('nbVideos')) || ''};
+  const txt = [chg('Prestation', d.prestation, n.prestation), chg('Date', d.date && dLy(d.date), n.date && dLy(n.date)), chg('Heure', hL(d.heure), hL(n.heure)), chg('Lieu', d.lieu, n.lieu), chg('Photos', d.nbPhotos, n.nbPhotos), chg('Vidéos', d.nbVideos, n.nbVideos)].filter(Boolean).join(' · ');
+  if (!txt) { UI.rv.edit = null; render(); return; }
+  let p = recuProg(o);
+  if (!p && o.st !== 'reste') { await autoProg({...o, rdvDate:n.date, rdvHeure:n.heure}, o.id); p = recuProg(o); }
+  if (p) { const q = {...n, aCompleter:!n.date, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Corrigé depuis le reçu · ' + txt}]}; await DB.update('progs', p.id, q); Object.assign(p, q); }
+  if (o.st !== 'reste') { const q = {rdvDate:n.date, rdvHeure:n.heure, prestation:n.prestation}; await DB.update('ops', o.id, q); Object.assign(o, q); }
+  await addCorr(o, txt); await log('Correction du programme', `${recuNo(o)} · ${o.client} · ${txt}`);
+  UI.rv.edit = null; UI.recuDoc = null; toast('Programme corrigé'); render();
+}
+async function rvValider() {
+  const o = S.ops.find(x => x.id === UI.rv.opId); if (recuManque(o, recuInfo(o)).length) return;
+  UI.recuDoc = await buildRecu(o); UI.rv.ok = true; UI.rv.at = nowISO();
+  await log('Reçu vérifié', `${UI.recuDoc.d.no} · ${UI.recuDoc.d.client}`);
+  render();
+}
+const RA = {
+  recu: t => openRecu(t.dataset.id),
+  rvEdit: t => { UI.rv.edit = t.dataset.k || null; UI.recuDoc = null; render(); },
+  rvClient: () => rvClient(),
+  rvProg: () => rvProg(),
+  rvSignal: async () => { const m = (($('#rv_motif') || {}).value || '').trim(); if (!m) { toast("Explique l'erreur en quelques mots."); return; } const o = S.ops.find(x => x.id === UI.rv.opId); const p = {statut:'annul_dem', motifDemande:m, demandePar:S.me.nom, demandeA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Erreur de paiement signalée', `${opTitle(o)} · ${m}`); UI.rv.edit = null; toast('Signalé à Prince. Le reçu est bloqué en attendant.'); render(); },
+  rvResaisir: async () => { const m = (($('#rv_motif') || {}).value || '').trim(); if (!m) { toast("Indique le motif de l'annulation."); return; } const o = S.ops.find(x => x.id === UI.rv.opId);
+    const p = {statut:'annulee', motifAnnul:m, annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Opération annulée pour ressaisie', `${opTitle(o)} · ${m}`);
+    const keep = ['st','client','tel','wa','payeur','payeurTel','prestation','prix','recu','compte','frais','fraisMode','photos','manuel','aff','rdvDate','rdvHeure','ref','note'];
+    const x = {}; for (const k of keep) if (o[k] != null) x[k] = String(o[k]);
+    if (o.code) x.ref = o.code;
+    F = newForm('entree', x); if (!S.prestations.some(q => q.nom === o.prestation) && o.prestation) { F.prestation = '__autre'; F.prestaAutre = o.prestation; }
+    UI.rv = null; S.view = 'saisir'; render(); scrollTo(0, 0); toast('Ancien paiement annulé. Corrige puis valide le nouveau.'); },
+  recuShare: async () => { const r = UI.recuDoc; if (!r) return; const f = new File([r.blob], r.name, {type:'application/pdf'});
+    if (navigator.canShare && navigator.canShare({files:[f]})) { try { await navigator.share({files:[f], title:'Reçu PrinceA Studio'}); await log('Reçu envoyé', `${r.d.no} · ${r.d.client}`); } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible : télécharge le PDF.'); } }
+    else RA.recuSave(); },
+  recuSave: () => { const r = UI.recuDoc; if (!r) return; const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); toast('Reçu téléchargé'); }
+};
+
 /* ---------- actions ---------- */
 const A = {
   inbOpen: t => { const x = S.inbox.find(y => y.id === t.dataset.id); if (!x) return; const i = inboxInfo(x); const k = t.dataset.k || 'entree';
     if (k === 'depense') F = newForm('depense', {sms:x.sms, auto:true, inboxId:x.id, montant:String(i.amount + i.frais), compte:i.compte, nom:i.name || '', motif:'Envoi MoMo' + (i.name ? ' à ' + i.name : ''), note:i.frais ? `dont ${fmt(i.frais)} F de frais MoMo` : ''});
     else if (k === 'transfert') F = newForm('transfert', {sms:x.sms, auto:true, inboxId:x.id, de:i.compte, vers:i.compte === 'SIM Prince' ? 'SIM Assistante' : 'SIM Prince', montant:String(i.amount), frais:String(i.frais || ''), note:'Envoi MoMo' + (i.name ? ' à ' + i.name : '')});
-    else F = newForm('entree', {sms:x.sms, auto:true, inboxId:x.id, recu:i.amount ? String(i.amount) : '', client:i.name || '', tel:i.tel || '', compte:i.compte});
+    else F = newForm('entree', {sms:x.sms, auto:true, inboxId:x.id, recu:i.amount ? String(i.amount) : '', client:'', tel:'', payeur:i.name || '', payeurTel:i.tel || '', compte:i.compte});
     S.view = 'saisir'; render(); scrollTo(0, 0); },
   ign: t => { UI.ign = t.dataset.id; render(); },
   ignNo: () => { UI.ign = null; render(); },
@@ -1305,7 +1516,7 @@ const A = {
   demRef: async t => { const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'validee', refusA:nowISO(), refusPar:S.me.nom}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Annulation refusée', `${opTitle(o)} · l'opération compte de nouveau`); toast("Demande refusée : l'opération compte de nouveau"); render(); },
   annulOk: async t => { const m = ($('#annMotif') || {}).value || ''; if (!m.trim()) { toast("Indique le motif de l'annulation."); return; } const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'annulee', motifAnnul:m.trim(), annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Opération annulée', `${opTitle(o)} · ${m.trim()}`); UI.annul = null; toast('Opération annulée'); render(); },
   encaisser: t => { F = newForm('entree', {st:'reste', client:t.dataset.n, tel:t.dataset.tel || ''}); S.view = 'saisir'; render(); scrollTo(0, 0); },
-  sms: () => { readForm(); const r = parseSMS(F.sms); if (!r.amount) { toast('Montant non trouvé dans le SMS. Saisis-le à la main.'); return; } F.recu = String(r.amount); if (r.name && !F.client) F.client = r.name; if (r.tel && !F.tel) F.tel = r.tel; F.touched.frais = false; render(); toast('SMS lu : ' + fmt(r.amount) + ' F. Vérifie les champs.'); },
+  sms: () => { readForm(); const r = parseSMS(F.sms); if (!r.amount) { toast('Montant non trouvé dans le SMS. Saisis-le à la main.'); return; } F.recu = String(r.amount); F.payeur = r.name || ''; F.payeurTel = r.tel || ''; F.touched.frais = false; render(); toast('SMS lu : ' + fmt(r.amount) + ' F. Vérifie les champs.'); },
   cloturer: () => doCloture(),
   bilan: t => { UI.bilan = t.dataset.id; S.view = 'bilan'; render(); scrollTo(0, 0); },
   copy: async () => { const j = S.journees.find(x => x.id === UI.bilan); try { await navigator.clipboard.writeText(bilanText(j)); toast('Texte copié'); } catch { toast('Copie impossible ici : sélectionne le texte à la main.'); } },
@@ -1325,7 +1536,7 @@ const A = {
   del: () => { UI.pin = UI.pin.slice(0, -1); render(); },
   switch: async () => { SS.del('pf_ok'); SS.del('pf_demo_user'); await AUTH.signOut(); if (DEMO) onAuth(null); }
 };
-Object.assign(A, PA);
+Object.assign(A, PA, RA);
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t) return;
   e.preventDefault(); const f = A[t.dataset.a]; if (f) Promise.resolve(f(t)).catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); });
@@ -1335,6 +1546,7 @@ document.addEventListener('change', e => {
   if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); }
   if (e.target.id === 'theme') { LS.set('pf_theme', e.target.value); applyTheme(); }
   if (e.target.dataset.role || e.target.dataset.flag) userChange(e.target).catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); });
+  if (e.target.id === 'rvChk' && e.target.checked) rvValider().catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); });
   if (e.target.id === 'pdayPick' && e.target.value) { UI.pday = e.target.value; render(); }
   if (e.target.id === 'smonth' && e.target.value) { UI.smonth = e.target.value; render(); }
 });
