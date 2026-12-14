@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.8";
+const VERSION = "1.9";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -179,6 +179,7 @@ const AFF = {auto:'Automatique', studio:'Studio', dettes:'Dettes', materiel:'Mat
 /* ---------- état ---------- */
 let DB, AUTH;
 const S = { progs:[], equipeNoms:[], inbox:[], phase:'loading', me:null, auth:null, params:{...DEF_PARAMS}, prestations:[], ops:[], journees:[], users:[], journal:[], view:'jour', sub:'reserves', msg:'' };
+if (DEMO) window.__S = S;
 let F = null; const UI = {};
 const P = () => S.params;
 const admin = () => S.me && S.me.role === 'admin';
@@ -192,11 +193,15 @@ function demoDB() {
   return {
     ready: () => !!mem,
     init: d => { mem = d; save(); },
-    async all(c) { return clean(Object.values((mem && mem[c]) || {})); },
-    async get(c, id) { const v = mem && mem[c] && mem[c][id]; return v ? clean(v) : null; },
-    async set(c, id, d) { mem[c] = mem[c] || {}; mem[c][id] = clean({...d, id}); save(); },
-    async update(c, id, p) { mem[c][id] = clean({...mem[c][id], ...p}); save(); },
-    async add(c, d) { const id = d.id || uid(); mem[c] = mem[c] || {}; mem[c][id] = clean({...d, id}); save(); return id; }
+    async all(c) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {})); },
+    async get(c, id) { mem = LS.get('pf_demo', mem); const v = mem && mem[c] && mem[c][id]; return v ? clean(v) : null; },
+    async set(c, id, d) { mem = LS.get('pf_demo', mem); mem[c] = mem[c] || {}; mem[c][id] = clean({...d, id, maj:Date.now()}); save(); },
+    async update(c, id, p) { mem = LS.get('pf_demo', mem); mem[c][id] = clean({...mem[c][id], ...p, maj:Date.now()}); save(); },
+    async add(c, d) { mem = LS.get('pf_demo', mem); const id = d.id || uid(); mem[c] = mem[c] || {}; mem[c][id] = clean({...d, id, maj:Date.now()}); save(); return id; },
+    async since(c, ms) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {}).filter(x => num(x.maj) >= ms)); },
+    async where(c, k, v) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {}).filter(x => x[k] === v)); },
+    async recent(c, k, n) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {}).sort((a, b) => a[k] < b[k] ? 1 : -1).slice(0, n)); },
+    async nextNum(id, floor) { mem.compteurs = mem.compteurs || {}; const n = Math.max(num((mem.compteurs[id] || {}).n), floor) + 1; mem.compteurs[id] = {n}; save(); return n; }
   };
 }
 
@@ -205,13 +210,19 @@ async function fireInit() {
   const b = 'https://www.gstatic.com/firebasejs/10.12.2/';
   const [Ap, A, Fs] = await Promise.all([import(b + 'firebase-app.js'), import(b + 'firebase-auth.js'), import(b + 'firebase-firestore.js')]);
   const app = Ap.initializeApp(FIREBASE_CONFIG); const auth = A.getAuth(app); const db = Fs.getFirestore(app);
-  const strip = d => { const {id, ...r} = d; return clean(r); };
+  const strip = d => { const {id, maj, ...r} = d; return {...clean(r), maj:Fs.serverTimestamp()}; };
+  const fx = d => { const x = {id:d.id, ...d.data()}; if (x.maj && x.maj.toMillis) x.maj = x.maj.toMillis(); return x; };
   DB = {
-    async all(c) { const s = await Fs.getDocs(Fs.collection(db, c)); return s.docs.map(d => ({id:d.id, ...d.data()})); },
-    async get(c, id) { const d = await Fs.getDoc(Fs.doc(db, c, id)); return d.exists() ? {id:d.id, ...d.data()} : null; },
+    async all(c) { const s = await Fs.getDocs(Fs.collection(db, c)); return s.docs.map(fx); },
+    async get(c, id) { const d = await Fs.getDoc(Fs.doc(db, c, id)); return d.exists() ? fx(d) : null; },
     async set(c, id, d) { await Fs.setDoc(Fs.doc(db, c, id), strip(d)); },
-    async update(c, id, p) { await Fs.updateDoc(Fs.doc(db, c, id), clean(p)); },
-    async add(c, d) { const id = d.id || uid(); await Fs.setDoc(Fs.doc(db, c, id), strip(d)); return id; }
+    async update(c, id, p) { const {maj, ...r} = p; await Fs.updateDoc(Fs.doc(db, c, id), {...clean(r), maj:Fs.serverTimestamp()}); },
+    async add(c, d) { const id = d.id || uid(); await Fs.setDoc(Fs.doc(db, c, id), strip(d)); return id; },
+    // Seulement ce qui a changé depuis la dernière synchronisation (économise les lectures gratuites).
+    async since(c, ms) { const s = await Fs.getDocs(Fs.query(Fs.collection(db, c), Fs.where('maj', '>=', Fs.Timestamp.fromMillis(ms)))); return s.docs.map(fx); },
+    async where(c, k, v) { const s = await Fs.getDocs(Fs.query(Fs.collection(db, c), Fs.where(k, '==', v))); return s.docs.map(fx); },
+    async recent(c, k, n) { const s = await Fs.getDocs(Fs.query(Fs.collection(db, c), Fs.orderBy(k, 'desc'), Fs.limit(n))); return s.docs.map(fx); },
+    async nextNum(id, floor) { const ref = Fs.doc(db, 'compteurs', id); return Fs.runTransaction(db, async t => { const d = await t.get(ref); const n = Math.max(d.exists() ? num(d.data().n) : 0, floor) + 1; t.set(ref, {n, maj:Fs.serverTimestamp()}); return n; }); }
   };
   AUTH = {
     async signIn() { const pr = new A.GoogleAuthProvider(); pr.setCustomParameters({prompt:'select_account'}); try { await A.signInWithPopup(auth, pr); } catch (e) { if (String(e.code).includes('popup')) await A.signInWithRedirect(auth, pr); else throw e; } },
@@ -283,8 +294,8 @@ function creances() {
   for (const o of valid()) {
     if (o.type !== 'entree' || !o.client || o.st === 'simple') continue;
     const k = ckey(o.client), c = cOf(o);
-    const e = m.get(k) || {nom:o.client.trim(), tel:'', du:0, paye:0, depuis:null, last:o.date, prest:''};
-    e.du += c.du; e.paye += c.paye; if (o.tel) e.tel = o.tel;
+    const e = m.get(k) || {nom:o.client.trim(), tel:'', tels:new Set(), du:0, paye:0, depuis:null, last:o.date, prest:''};
+    e.du += c.du; e.paye += c.paye; if (o.tel) { e.tel = o.tel; const ph = phone(o.tel); e.tels.add(ph && ph.ok ? ph.e : o.tel); }
     if (c.du > 0) { if (!e.depuis || o.date < e.depuis) e.depuis = o.date; e.prest = o.prestation || e.prest; }
     if (o.date > e.last) e.last = o.date;
     m.set(k, e);
@@ -292,6 +303,52 @@ function creances() {
   return [...m.values()].map(e => ({...e, reste:Math.max(0, e.du - e.paye)}));
 }
 const resteDe = nom => (creances().find(e => ckey(e.nom) === ckey(nom)) || {reste:0}).reste;
+
+/* ---------- synchronisation entre téléphones ---------- */
+// Chaque téléphone garde une copie (IndexedDB) et ne relit que ce qui a changé : moins de lectures, et les deux téléphones restent à jour.
+const SYNC = {last:{}, busy:null};
+const COLL = {ops:'ops', journees:'journees', progs:'progs', inbox:'inboxAll'};
+const idb = () => new Promise((ok, ko) => { if (DEMO || !window.indexedDB) return ok(null); const r = indexedDB.open('princea-cache', 1); r.onupgradeneeded = () => r.result.createObjectStore('c'); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
+const ckeyOf = c => `${(FIREBASE_CONFIG || {}).projectId || 'demo'}|${(S.me || {}).email || ''}|${c}`;
+async function cacheGet(c) { const d = await idb(); if (!d) return null; return new Promise(ok => { const r = d.transaction('c').objectStore('c').get(ckeyOf(c)); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); }
+async function cachePut(c, v) { const d = await idb(); if (!d) return; return new Promise(ok => { const t = d.transaction('c', 'readwrite'); t.objectStore('c').put(v, ckeyOf(c)); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
+async function cacheClear() { const d = await idb(); if (!d) return; return new Promise(ok => { const t = d.transaction('c', 'readwrite'); t.objectStore('c').clear(); t.oncomplete = () => ok(); t.onerror = () => ok(); }); }
+function merge(c, docs) {
+  const k = COLL[c], arr = S[k] || (S[k] = []); let ch = 0;
+  for (const d of docs) { const i = arr.findIndex(x => x.id === d.id); if (i < 0) { arr.push(d); ch++; } else if (JSON.stringify(arr[i]) !== JSON.stringify({...arr[i], ...d})) { Object.assign(arr[i], d); ch++; } }
+  return ch;
+}
+async function syncColl(c) {
+  let ch = 0;
+  if (SYNC.last[c] == null) {
+    const cached = await cacheGet(c);
+    if (cached) { S[COLL[c]] = cached.docs; SYNC.last[c] = cached.last; }
+    else { S[COLL[c]] = await DB.all(c); SYNC.last[c] = Math.max(0, ...S[COLL[c]].map(x => num(x.maj))); ch = 1; }
+  }
+  const docs = await DB.since(c, Math.max(0, SYNC.last[c] - 2000));
+  if (c === 'inbox') docs.push(...(await DB.where('inbox', 'nouveau', true).catch(() => [])));
+  ch += merge(c, docs);
+  SYNC.last[c] = Math.max(SYNC.last[c], ...docs.map(x => num(x.maj)));
+  if (c === 'inbox') S.inbox = S.inboxAll.filter(x => !x.statut);
+  if (ch) await cachePut(c, {docs:S[COLL[c]], last:SYNC.last[c]});
+  return ch;
+}
+async function syncAll(bg) {
+  if (S.phase !== 'app' && bg) return;
+  if (SYNC.busy) return SYNC.busy;
+  SYNC.busy = (async () => {
+    let ch = 0;
+    try { for (const c of staff() ? ['ops', 'journees', 'inbox', 'progs'] : ['progs']) ch += await syncColl(c); } catch (e) { console.warn('sync', e); }
+    if (bg && ch && S.phase === 'app' && !['saisir', 'progForm'].includes(S.view) && !(UI.rv && UI.rv.edit) && !document.activeElement.matches('input,textarea,select')) render();
+    return ch;
+  })();
+  try { return await SYNC.busy; } finally { SYNC.busy = null; }
+}
+async function codeSuivant() {
+  const y = new Date().getFullYear(), pre = `PA-${y}-`; let floor = 0;
+  for (const o of S.ops) if (o.code && o.code.startsWith(pre)) floor = Math.max(floor, parseInt(o.code.slice(pre.length), 10) || 0);
+  try { return pre + String(await DB.nextNum('code-' + y, floor)).padStart(4, '0'); } catch (e) { console.warn(e); return nextCode(); }
+}
 
 /* ---------- journal & journées ---------- */
 async function log(action, detail = '') {
@@ -363,11 +420,10 @@ async function seedDemo() {
 /* ---------- démarrage ---------- */
 function applyTheme() { const t = LS.get('pf_theme', 'auto'); const r = document.documentElement; if (t === 'auto') { if (!r.dataset.hostTheme) r.removeAttribute('data-theme'); } else r.setAttribute('data-theme', t); }
 /* ---------- Dépôts MoMo en attente (envoyés par le raccourci iPhone) ---------- */
-async function loadInbox() { try { const all = await DB.all('inbox'); S.inbox = all.filter(x => !x.statut); S.inboxAll = all; } catch (e) { console.warn(e); S.inbox = []; S.inboxAll = []; } }
+async function loadInbox() { try { await syncColl('inbox'); } catch (e) { console.warn(e); } }
 function inboxInfo(x) { const r = parseSMS(x.sms); const d = String(x.sms || '').match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/); return {...r, quand:d ? d[1].split('-').reverse().slice(0, 2).join('/') + ' ' + d[2] : '', compte:x.sim === 'prince' ? 'SIM Prince' : 'SIM Assistante'}; }
-document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.phase === 'app' && PVIEWS.includes(S.view) && S.view !== 'progForm') { try { S.progs = await DB.all('progs'); render(); } catch (e) { console.warn(e); } }
-  });
-document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.phase === 'app' && S.view === 'jour') { const n = S.inbox.length; await loadInbox(); if (S.inbox.length !== n) render(); } });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(true); });
+setInterval(() => { if (document.visibilityState === 'visible') syncAll(true); }, 60000);
 /* ---------- SMS MoMo reçu par le raccourci iPhone ---------- */
 function captureSms() {
   const h = location.hash.slice(1); if (!h) return;
@@ -417,15 +473,14 @@ async function onAuth(u) {
 async function enterApp() {
   S.phase = 'loading'; render();
   try {
-    S.progs = await DB.all('progs').catch(e => { console.warn(e); return []; }); S.equipeNoms = ((await DB.get('params', 'equipe').catch(() => null)) || {}).noms || [];
+    S.progs = []; S.ops = []; S.journees = []; S.inboxAll = []; S.inbox = []; SYNC.last = {};
+    await syncColl('progs').catch(e => console.warn(e)); S.equipeNoms = ((await DB.get('params', 'equipe').catch(() => null)) || {}).noms || [];
     if (!staff()) throw 'prog';
     S.params = {...DEF_PARAMS, ...((await DB.get('params', 'general')) || {})};
     S.params.pct = {...DEF_PARAMS.pct, ...(S.params.pct || {})};
     S.prestations = (await DB.all('prestations')).filter(p => !p.retiree).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
-    S.ops = await DB.all('ops');
-    S.journees = await DB.all('journees');
-    await loadInbox();
-    if (admin()) { S.users = await DB.all('users'); S.journal = await DB.all('journal'); }
+    await syncAll();
+    if (admin()) { S.users = await DB.all('users'); S.journal = await DB.recent('journal', 'quand', 500).catch(() => []); }
     await autoClose();
   } catch (e) { if (e !== 'prog') { console.error(e); toast('Erreur de chargement des données'); } }
   S.view = staff() ? 'jour' : 'programmes'; UI.ptab = 'mes'; UI.pday = null; S.sub = 'reserves'; F = null; UI.annul = null; UI.dem = null;
@@ -790,6 +845,8 @@ function vVerif() {
   if (o.type === 'entree') det = L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos + ${fmt(o.manuel)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
   else if (o.type === 'depense') det = L('Motif', esc(o.motif)) + L('Nom', esc(o.nom || '')) + L('Montant', F_(o.montant)) + L('Payé depuis', esc(o.compte)) + L('Réserve', esc(AFFL(o)));
   else det = L('De', esc(o.de)) + L('Vers', esc(o.vers)) + L('Montant', F_(o.montant)) + L('Frais', F_(o.frais));
+  const hom = o.type === 'entree' && o.client && o.tel && o.st !== 'reste' ? creances().find(e => ckey(e.nom) === ckey(o.client) && e.tels.size && !e.tels.has((phone(o.tel) || {}).e)) : null;
+  if (hom) det = `<div class="warn">⚠ Un client « ${esc(hom.nom)} » existe déjà avec un autre numéro (${esc(telAff(hom.tel))}). Si ce n'est pas la même personne, ajoute son nom de famille pour ne pas mélanger leurs créances.</div>` + det;
   return `<h1 class="t">Vérifier et valider</h1>
   <div class="cols"><div class="card stack">${det}${o.note ? L('Note', esc(o.note)) : ''}
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" id="chk" style="width:22px;height:22px;margin:2px 0 0;accent-color:#b0102a;flex:none"> J'ai vérifié le montant${o.type === 'entree' && o.st !== 'reprise' ? ', le nombre de photos et la répartition' : ''}.</label>
@@ -803,7 +860,9 @@ async function saveOp(statut) {
   if (o.type === 'entree') Object.assign(base, {st:o.st, client:String(o.client).trim() || (o.st === 'simple' ? 'Entrée simple' : ''), tel:o.tel || '', wa:o.wa || '', payeur:o.payeur || '', payeurTel:o.payeurTel || '', prestation:prestaOf(o), prix:num(o.prix), ref:o.st === 'reste' ? (o.ref || '') : ''}, (o.st === 'prestation' || o.st === 'evenement') ? {rdvDate:o.rdvDate || '', rdvHeure:o.rdvHeure || ''} : {}, o.st === 'reprise' ? {} : {recu:num(o.recu), compte:o.compte, frais:o.compte !== 'Caisse' ? num(o.frais) : 0, fraisMode:o.fraisMode, photos:o.st === 'simple' ? 0 : num(o.photos), manuel:num(o.manuel), aff:o.aff});
   else if (o.type === 'depense') Object.assign(base, {motif:String(o.motif).trim(), nom:String(o.nom || '').trim(), montant:num(o.montant), compte:o.compte, aff:o.aff}, o.aff === 'multi' ? {parts:partsOf(o)} : {});
   else Object.assign(base, {de:o.de, vers:o.vers, montant:num(o.montant), frais:num(o.frais)});
-  if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || nextCode();
+  try { await syncAll(); } catch (e) { console.warn(e); }
+  if (o.inboxId && !o.editingId) { const x = await DB.get('inbox', o.inboxId).catch(() => null); if (x && x.statut) { toast(`Ce dépôt MoMo a déjà été ${x.statut === 'ignore' ? 'abandonné' : 'saisi'} par ${x.parNom || x.par || 'quelqu\'un'}. Rien n'a été enregistré en double.`); S.inbox = S.inbox.filter(y => y.id !== o.inboxId); F = null; S.view = 'jour'; render(); return; } }
+  if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || await codeSuivant();
   if (admin() && o.prestation === '__autre' && o.addListe && base.prestation && !S.prestations.some(p => norm(p.nom) === norm(base.prestation))) { try { const id = await DB.add('prestations', {nom:base.prestation}); S.prestations.push({id, nom:base.prestation}); await log('Prestation ajoutée', base.prestation); } catch (e) { console.warn(e); } }
   base.c = calc(base); base.statut = statut;
   if (statut === 'validee') Object.assign(base, {validePar:S.me.nom, valideA:nowISO()});
@@ -815,7 +874,7 @@ async function saveOp(statut) {
       const j = await ensureJ();
       Object.assign(base, {id:uid(), date:nowISO(), creeA:nowISO(), journeeId:j.id, par:S.me.email, parNom:S.me.nom});
       await DB.add('ops', base); S.ops.push(base);
-      if (o.inboxId) { try { await DB.update('inbox', o.inboxId, {statut:'traite', opId:base.id, par:S.me.email}); } catch (e) { console.warn(e); } S.inbox = S.inbox.filter(x => x.id !== o.inboxId); }
+      if (o.inboxId) { try { await DB.update('inbox', o.inboxId, {statut:'traite', nouveau:false, opId:base.id, par:S.me.email, parNom:S.me.nom}); } catch (e) { console.warn(e); } S.inbox = S.inbox.filter(x => x.id !== o.inboxId); }
     }
     const pc = statut === 'validee' ? await autoProg(base, o.editingId || base.id) : false;
     await log(statut === 'validee' ? 'Opération validée' : 'Brouillon enregistré', `${opTitle(base)} · ${o.type === 'entree' ? fmt(base.recu || base.prix) : fmt(base.montant)} F`);
@@ -844,7 +903,7 @@ function vCreances() {
   return `<h1 class="t">Ils nous doivent</h1>
   <div class="stack"><div class="card"><div class="note">Total à recouvrer</div><div style="font-size:28px;font-weight:700" class="neg">${F_(tot)}</div><div class="note">${L.length} client${L.length > 1 ? 's' : ''} · services déjà réalisés ou réservés</div></div>
   <div class="btns"><button class="btn" data-a="new" data-t="entree" data-st="reprise">+ Créance d'avant l'appli</button></div>
-  <div class="card">${L.length ? L.map(e => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(e.nom)}</div><div class="s">${esc(e.prest || '')}${e.depuis ? ' · depuis le ' + dL(e.depuis) : ''}${e.tel ? ' · ' + esc(e.tel) : ''}</div></div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="n neg">${fmt(e.reste)}</span><button class="btn sm d" data-a="encaisser" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}">Encaisser</button></div></div>`).join('') : '<p class="note">Personne ne doit d\'argent au studio.</p>'}</div>
+  <div class="card">${L.length ? L.map(e => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(e.nom)}</div><div class="s">${esc(e.prest || '')}${e.depuis ? ' · depuis le ' + dL(e.depuis) : ''}${e.tel ? ' · ' + esc(telAff(e.tel)) : ''}</div>${e.tels.size > 1 ? `<div class="s neg">⚠ ${e.tels.size} numéros différents sous ce nom : ce sont peut-être deux clients. Vérifie et corrige le nom depuis le reçu.</div>` : ''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="n neg">${fmt(e.reste)}</span><button class="btn sm d" data-a="encaisser" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}">Encaisser</button></div></div>`).join('') : '<p class="note">Personne ne doit d\'argent au studio.</p>'}</div>
   <p class="note">Un paiement de reste ne déclenche pas de prélèvement photos, sauf photos supplémentaires. Le prélèvement manuel reste possible.</p></div>`;
 }
 
@@ -1497,8 +1556,8 @@ const A = {
     S.view = 'saisir'; render(); scrollTo(0, 0); },
   ign: t => { UI.ign = t.dataset.id; render(); },
   ignNo: () => { UI.ign = null; render(); },
-  ignOk: async t => { const x = S.inbox.find(y => y.id === t.dataset.id); const i = inboxInfo(x); const p = {statut:'ignore', par:S.me.email, parNom:S.me.nom, quand:nowISO()}; await DB.update('inbox', x.id, p); Object.assign(x, p); S.inbox = S.inbox.filter(y => y.id !== x.id); await log('Mouvement MoMo abandonné', `${i.sortie ? 'Envoi' : 'Reçu'} ${fmt(i.amount)} F · ${i.compte}${i.name ? ' · ' + i.name : ''}`); UI.ign = null; toast('Abandonné : il ne compte pas dans les chiffres'); render(); },
-  nav: async t => { if (t.dataset.v === 'jour') await loadInbox(); S.view = t.dataset.v; if (S.view === 'saisir' && !F) F = newForm('entree'); UI.annul = null; render(); scrollTo(0, 0); },
+  ignOk: async t => { const x = S.inbox.find(y => y.id === t.dataset.id); const i = inboxInfo(x); const p = {statut:'ignore', nouveau:false, par:S.me.email, parNom:S.me.nom, quand:nowISO()}; await DB.update('inbox', x.id, p); Object.assign(x, p); S.inbox = S.inbox.filter(y => y.id !== x.id); await log('Mouvement MoMo abandonné', `${i.sortie ? 'Envoi' : 'Reçu'} ${fmt(i.amount)} F · ${i.compte}${i.name ? ' · ' + i.name : ''}`); UI.ign = null; toast('Abandonné : il ne compte pas dans les chiffres'); render(); },
+  nav: async t => { if (['jour', 'cloture', 'creances', 'espace', 'programmes'].includes(t.dataset.v)) await syncAll(); S.view = t.dataset.v; if (S.view === 'saisir' && !F) F = newForm('entree'); UI.annul = null; render(); scrollTo(0, 0); },
   sub: t => { S.sub = t.dataset.v; render(); },
   new: t => { F = newForm(t.dataset.t, t.dataset.st ? {st:t.dataset.st} : {}); S.view = 'saisir'; render(); scrollTo(0, 0); },
   ftype: t => { F = newForm(t.dataset.t); render(); },
@@ -1528,7 +1587,7 @@ const A = {
   addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); render(); },
   delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); render(); },
   lock: () => { SS.del('pf_ok'); S.phase = 'code'; UI.pin = ''; UI.err = ''; render(); },
-  logout: async () => { await log('Déconnexion'); SS.del('pf_ok'); SS.del('pf_demo_user'); await AUTH.signOut(); if (DEMO) onAuth(null); },
+  logout: async () => { await log('Déconnexion'); await cacheClear(); SS.del('pf_ok'); SS.del('pf_demo_user'); await AUTH.signOut(); if (DEMO) onAuth(null); },
   reset: async () => { LS.del('pf_demo'); SS.del('pf_ok'); SS.del('pf_demo_user'); location.reload(); },
   google: async () => { S.msg = ''; try { await AUTH.signIn(); } catch (e) { S.msg = 'Connexion Google impossible : ' + (e.code || e.message); render(); } },
   demoLogin: async t => { S.msg = ''; const e = t.dataset.e; SS.set('pf_demo_user', e); await onAuth({email:e}); },
