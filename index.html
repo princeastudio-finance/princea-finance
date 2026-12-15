@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.12";
+const VERSION = "1.13";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -349,6 +349,7 @@ async function syncAll(bg) {
     let ch = 0;
     try { for (const c of staff() ? ['ops', 'journees', 'inbox', 'progs'] : ['progs']) ch += await syncColl(c); } catch (e) { console.warn('sync', e); }
     try { ch += await autoTri(); } catch (e) { console.warn('tri', e); }
+    try { ch += await syncPaie(); } catch (e) { console.warn('paie', e); }
     if (bg && ch && S.phase === 'app' && !['saisir', 'progForm'].includes(S.view) && !(UI.rv && UI.rv.edit) && !document.activeElement.matches('input,textarea,select')) render();
     return ch;
   })();
@@ -387,7 +388,7 @@ async function seedDemo() {
   const d = {users:{}, params:{general:{...DEF_PARAMS, id:'general'}}, prestations:{}, ops:{}, journees:{}, journal:{}};
   d.inbox = {"i1": {"id": "i1", "sim": "prince", "sms": "Transfert 25400F de KOFFI AMADOU (2290197000000) 2026-12-12 10:05:12 Ref:1 Solde:92402F ID:13602770001.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i2": {"id": "i2", "sim": "assistante", "sms": "Depot recu 15000F de MERCI GEST 1 (2290154000000 - RBCCM COT 21 A 70000) le 2026-12-12 11:40:03 Solde:97402F ID:13602770002Frais:0F.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i3": {"id": "i3", "sim": "prince", "sms": "Transfert 10200F a VERONIQUE TEST(2290197600000) 2026-12-13 13:07:47 Frais: 100F Solde:1335F Ref: G ID: 13620849668.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i4": {"id": "i4", "sim": "assistante", "sms": "Retrait 3000F via NONFON SERVICES IFU(ABOMEY-CALAVI) (2290146000000 - RB/ABC/ 25 A 120000) 2026-12-13 13:53:58 Solde:11702F Frais:125F ID:13621213921.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i5": {"id": "i5", "sim": "prince", "sms": "Paiement 500F a MTN BUNDLES 2026-12-13 14:43:03 Frais:0F Solde:16202F ID:13621583951 Ref:Frommessage"}, "i6": {"id": "i6", "sim": "assistante", "sms": "Paiement 1000F a MTN BUNDLES 2026-12-13 15:35:03 Frais:0F Solde:35859F ID:13533019574 Ref:Frommessage"}, "i7": {"id": "i7", "sim": "assistante", "sms": "Paiement 1900F a  KOUNOU BOUTIQUE LVC (2290159000000) 2026-12-12 02:54:51 Frais:0F Solde:59002F ID:13609163498.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i8": {"id": "i8", "sim": "assistante", "sms": "Compteur: 14349441254\n Code STS: 1111 2222 3333 4444 5555\n Kwh: 32.7868852459kwh\n Entretien: 0FCFA\n Arrieres: 0.00F."}, "i9": {"id": "i9", "sim": "assistante", "sms": "Paiement 5000F a MFS DIRECT SBEE 2026-12-13 19:20:30 Frais:50F Solde:10409F ID:13570281092 Ref:-.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i10": {"id": "i10", "sim": "prince", "sms": "Paiement 7000F a Carte Virtuelle MTN MoMo 2026-12-13 14:57:23 Frais:0F Solde:40554F ID:13550936407 Ref:Card top up"}, "i11": {"id": "i11", "sim": "assistante", "sms": "Votre paiement de 100 XOF FCFA a MTN BUNDLES (2290152283970) a echoue. Message: Frommessage Date: 2026-12-11 00:02:35"}, "i12": {"id": "i12", "sim": "assistante", "sms": "MoMo: operation 2000F effectuee 2026-12-13 16:00:00 Solde:8409F ID:13570289999"}};
   const U = [['prince@demo.princea','Prince','admin','111111'],['assistante@demo.princea','Assistante de direction','saisie','222222'],['secretaire@demo.princea','Secrétaire comptable','saisie','333333'],['jean@demo.princea','Jean','prog','444444',true,true],['marc@demo.princea','Marc','prog','555555'],['ines@demo.princea','Ines','prog','666666']];
-  for (const [email, nom, role, code, pv, pl] of U) d.users[email] = {id:email, email, nom, role, actif:true, peutValider:role === 'saisie' || !!pv, peutLivrer:role === 'saisie' || !!pl, codeHash:await codeHash(email, code)};
+  for (const [email, nom, role, code, pv, pl] of U) d.users[email] = {id:email, email, nom, role, actif:true, peutValider:role === 'saisie' || !!pv, peutLivrer:role === 'saisie' || !!pl, peutCreer:role === 'saisie' || nom === 'Jean', codeHash:await codeHash(email, code)};
   d.params.equipe = {id:'equipe', noms:['Jean','Marc','Ines']};
   d.progs = demoProgs();
   DEF_PRESTA.forEach((n, i) => { const id = 'p' + i; d.prestations[id] = {id, nom:n}; });
@@ -661,12 +662,13 @@ function vJour() {
   const dems = admin() ? S.ops.filter(o => o.statut === 'annul_dem') : [];
   const inb = S.inbox.map(x => ({x, i:inboxInfo(x)})).filter(({x, i}) => mmVis(x, i)).sort((a, b) => mmDate(a.x) < mmDate(b.x) ? 1 : -1);
   const inboxCard = (inb.length ? `<div class="card" style="border-color:var(--red)"><h2>Mouvements MoMo à valider (${inb.length})</h2>${inb.map(({x, i}) => mmRow(x, i)).join('')}</div>` : '') + simACard();
+  const payCard = progPayCard();
   const pj = S.progs.filter(p => p.date === today() && !p.annule).length;
   return `<h1 class="t">${j ? 'Journée du ' + dL(j.debut) : "Aujourd'hui"}</h1>
   <div class="stack">
   <a href="#" class="bigbtn" data-a="nav" data-v="cloture"><span>Clôturer la journée<small>Compter la caisse et envoyer le bilan</small></span><span style="font-size:24px">›</span></a>
   ${pj ? `<a href="#" class="card prow" data-a="nav" data-v="programmes" style="display:flex;justify-content:space-between;align-items:center"><span><b>${pj} programme${pj > 1 ? 's' : ''} aujourd'hui</b><br><span class="note">Voir la page Programmes</span></span><span style="font-size:22px">›</span></a>` : ''}
-  ${inboxCard}
+  ${inboxCard}${payCard}
   ${dems.length ? `<div class="card" style="border-color:var(--red)"><h2 class="neg">Demandes d'annulation à traiter (${dems.length})</h2>${dems.map(o => opRow(o, true)).join('')}</div>` : ''}
   <div class="kpis">
     <div class="card kpi"><div class="note">Mobile Money</div><div class="v">${F_(st.momo)}</div></div>
@@ -871,6 +873,7 @@ async function saveOp(statut, direct) {
   if (o.inboxId && !o.editingId) { const x = await DB.get('inbox', o.inboxId).catch(() => null); if (x && x.statut) { toast(`Ce mouvement MoMo a déjà été ${x.statut === 'ignore' ? 'abandonné' : 'saisi'} par ${x.parNom || x.par || 'quelqu\'un'}. Rien n'a été enregistré en double.`); S.inbox = S.inbox.filter(y => y.id !== o.inboxId); F = null; S.view = 'jour'; render(); return; } }
   if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || await codeSuivant();
   if (admin() && o.prestation === '__autre' && o.addListe && base.prestation && !S.prestations.some(p => norm(p.nom) === norm(base.prestation))) { try { const id = await DB.add('prestations', {nom:base.prestation}); S.prestations.push({id, nom:base.prestation}); await log('Prestation ajoutée', base.prestation); } catch (e) { console.warn(e); } }
+  if (o.progId) base.progId = o.progId; if (o.declIdx != null) base.declIdx = o.declIdx;
   base.c = calc(base); base.statut = statut;
   if (statut === 'validee') Object.assign(base, {validePar:S.me.nom, valideA:nowISO()});
   try {
@@ -883,7 +886,11 @@ async function saveOp(statut, direct) {
       await DB.add('ops', base); S.ops.push(base);
       if (o.inboxId) { try { await DB.update('inbox', o.inboxId, {statut:'traite', nouveau:false, opId:base.id, par:S.me.email, parNom:S.me.nom}); } catch (e) { console.warn(e); } S.inbox = S.inbox.filter(x => x.id !== o.inboxId); }
     }
-    const pc = statut === 'validee' ? await autoProg(base, o.editingId || base.id) : false;
+    if (statut === 'validee' && base.progId) { const p = S.progs.find(x => x.id === base.progId); if (p) { const oid = o.editingId || base.id, patch = {aPayer:false};
+      if (!p.opId && base.st !== 'reste') { patch.opId = oid; if (base.code && !p.code) patch.code = base.code; }
+      if (base.declIdx != null && p.decls && p.decls[base.declIdx]) patch.decls = p.decls.map((d, k) => k === base.declIdx ? {...d, ok:true, opId:oid, okPar:S.me.nom, okA:nowISO()} : d);
+      try { await DB.update('progs', p.id, patch); Object.assign(p, patch); } catch (e) { console.warn(e); } } }
+    const pc = statut === 'validee' && !base.progId ? await autoProg(base, o.editingId || base.id) : false;
     await log(statut === 'validee' ? 'Opération validée' : 'Brouillon enregistré', `${opTitle(base)} · ${o.type === 'entree' ? fmt(base.recu || base.prix) : fmt(base.montant)} F`);
     toast((statut === 'validee' ? 'Opération validée ✓' : 'Brouillon enregistré') + (base.code ? ' · Code du reçu : ' + base.code : '') + (pc ? ' · Programme créé' : ''));
     F = null; S.view = 'jour';
@@ -1039,13 +1046,13 @@ function eJournal() {
 function eEquipe() {
   return `<div class="cols"><div class="card">${S.users.map(u => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(u.nom)} ${u.actif ? '' : '<span class="tag a">Coupé</span>'}</div><div class="s">${esc(u.email)} · ${u.role === 'admin' ? 'Responsable : voit tout' : u.role === 'prog' ? 'Programmes seulement : aucune information d\'argent' : 'Saisie + Programmes : ne voit ni réserves ni journal'}</div>
     ${u.role !== 'admin' ? `<div class="btns" style="margin-top:6px;align-items:center"><select data-role="${esc(u.id)}" style="width:auto;padding:6px 10px;font-size:14px">${opt('saisie', 'Saisie + Programmes', u.role)}${opt('prog', 'Programmes seulement', u.role)}</select>
-      ${[['peutValider','Peut valider ou renvoyer'],['peutLivrer','Peut marquer « Livré »']].map(([k, l]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" data-flag="${k}" data-id="${esc(u.id)}" ${uFlag(u, k) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#1d6b3c"> ${l}</label>`).join('')}</div>` : ''}
+      ${[['peutValider','Peut valider ou renvoyer'],['peutLivrer','Peut marquer « Livré »'],['peutCreer','Peut créer des programmes']].map(([k, l]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" data-flag="${k}" data-id="${esc(u.id)}" ${uFlag(u, k) ? 'checked' : ''} style="width:20px;height:20px;accent-color:#1d6b3c"> ${l}</label>`).join('')}</div>` : ''}
     <div class="btns" style="margin-top:6px"><input id="nc_${esc(u.id)}" inputmode="numeric" maxlength="6" placeholder="Nouveau code (6 chiffres)" style="max-width:220px"><button class="btn sm g" data-a="setCode" data-id="${esc(u.id)}">Changer le code</button>${u.email !== S.me.email ? `<button class="btn sm g" data-a="toggleU" data-id="${esc(u.id)}">${u.actif ? 'Couper l\'accès' : 'Rétablir l\'accès'}</button>` : ''}</div></div></div>`).join('')}</div>
   <form class="card stack" onsubmit="return false"><h2>Ajouter une personne</h2>
     <label class="fld">Adresse Gmail<input id="nu_email" type="email" placeholder="exemple@gmail.com"></label>
     <label class="fld">Nom affiché<input id="nu_nom" placeholder="ex. Assistante de direction"></label>
     <label class="fld">Rôle<select id="nu_role"><option value="saisie">Saisie + Programmes (assistante, secrétaire)</option><option value="prog">Programmes seulement (photographe, vidéaste, chef technique)</option><option value="admin">Responsable (voit tout)</option></select></label>
-    <div class="btns">${[['peutValider','Peut valider ou renvoyer'],['peutLivrer','Peut marquer « Livré »']].map(([k, l]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="nu_${k}" style="width:20px;height:20px;accent-color:#1d6b3c"> ${l}</label>`).join('')}</div>
+    <div class="btns">${[['peutValider','Peut valider ou renvoyer'],['peutLivrer','Peut marquer « Livré »'],['peutCreer','Peut créer des programmes']].map(([k, l]) => `<label style="display:flex;gap:6px;align-items:center;font-size:14px"><input type="checkbox" id="nu_${k}" style="width:20px;height:20px;accent-color:#1d6b3c"> ${l}</label>`).join('')}</div>
     <label class="fld">Code à six chiffres<input id="nu_code" inputmode="numeric" maxlength="6"></label>
     <button class="btn p" data-a="addU">Ajouter</button>
     <p class="note">La personne ouvre le lien de l'appli, se connecte avec ce Gmail, puis tape le code que tu lui as donné.</p></form></div>`;
@@ -1073,7 +1080,7 @@ const uFlag = (u, k) => u.role === 'admin' || (u[k] ?? (u.role === 'saisie'));
 const can = k => !!S.me && uFlag(S.me, k);
 const PT = {studio:'Séance au studio', hors:'Shooting hors studio', evenement:'Événement', video:'Vidéo'};
 const PS = {prevu:['Prévu','c-prevu'], post:['En post-production','c-post'], termine:['Terminé · à vérifier','c-term'], valide:['Prêt à livrer','c-valid'], livre:['Livré','c-livre']};
-const SL = {absent:'Client absent', jourfait:'Jour fait', annule:'Programme annulé', livr:'Date de livraison et photos sélectionnées', cree:'Programme créé', modif:'Programme modifié', seance:'Séance faite → post-production', termine:'Travail terminé', valide:'Validé : prêt à livrer', reprendre:'À reprendre', livre:'Livré au client', arrivee:'Client arrivé', depart:'Départ du studio', surplace:'Équipe arrivée sur place', charge:"S'en occupe"};
+const SL = {absent:'Client absent', jourfait:'Jour fait', annule:'Programme annulé', livr:'Après la séance', cree:'Programme créé', modif:'Programme modifié', seance:'Séance faite → post-production', termine:'Travail terminé', valide:'Validé : prêt à livrer', reprendre:'À reprendre', livre:'Livré au client', arrivee:'Client arrivé', depart:'Départ du studio', surplace:'Équipe arrivée sur place', charge:"S'en occupe"};
 const ymd = d => { const x = new Date(d); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 const today = () => ymd(new Date());
 const dLy = s => s ? new Date(s + 'T12:00').toLocaleDateString('fr-FR', {weekday:'short', day:'numeric', month:'short'}) : '';
@@ -1087,6 +1094,8 @@ const ecartJ = d => Math.round((new Date(d + 'T12:00') - new Date(today() + 'T12
 const estPhoto = p => p.type === 'studio' || p.type === 'hors';
 const seanceFaite = p => p.statut !== 'prevu' || joursOf(p).some(j => j.fait);
 const canLiv = () => staff() || can('peutValider');
+const canCreer = () => staff() || can('peutCreer');
+const PAIE_SEANCE = 500;
 // Alerte de livraison : rien, puis « dans 2 jours », « demain » (orange), « aujourd'hui » et « en retard » (rouge).
 function livAlert(p) {
   if (p.annule || p.statut === 'livre' || p.absent) return null;
@@ -1144,7 +1153,7 @@ async function userChange(t) {
   const p = t.dataset.role ? {role:t.value} : {[t.dataset.flag]:t.checked};
   await DB.update('users', u.id, p); Object.assign(u, p);
   if (p.role) await syncEquipe();
-  await log('Accès modifié', `${u.nom} · ${p.role ? ROLE[p.role] : (t.dataset.flag === 'peutValider' ? 'valider ou renvoyer' : 'marquer livré') + ' : ' + (t.checked ? 'oui' : 'non')}`);
+  await log('Accès modifié', `${u.nom} · ${p.role ? ROLE[p.role] : ({peutValider:'valider ou renvoyer', peutLivrer:'marquer livré', peutCreer:'créer des programmes'}[t.dataset.flag] || t.dataset.flag) + ' : ' + (t.checked ? 'oui' : 'non')}`);
   toast('Accès mis à jour'); render();
 }
 function guessType(prest, st) { const n = norm(prest); return st === 'evenement' || /EVENEMENT/.test(n) ? 'evenement' : /HORS STUDIO/.test(n) ? 'hors' : /VIDEO/.test(n) ? 'video' : 'studio'; }
@@ -1185,7 +1194,7 @@ function progCard(p, showDate, day) {
   const rep = p.statut === 'post' && num(p.reprises) ? lastRep(p) : null;
   const chv = day ? chevauche(p, day).map(x => `<div class="s" style="color:var(--amb);font-weight:600">⚠ Attention, chevauchement avec « ${esc(x.q.client)}${x.q.prestation ? ' · ' + esc(x.q.prestation) : ''} » (${esc(plage(x.k))})</div>`).join('') : '';
   const afaire = (jd && jd.note ? `<div class="s"><b>Ce jour-là :</b> ${esc(jd.note)}</div>` : '') + (jd && jd.fait ? '<div class="s ok">✓ Jour fait</div>' : '') + (p.livraison && p.statut !== 'livre' ? `<div class="s">Livraison : ${esc(dLy(p.livraison))}${num(p.photosSel) ? ' · ' + num(p.photosSel) + ' photos sélectionnées' : ''}</div>` : '') + (staff() && photosSupp(p) ? `<div class="s neg">+${photosSupp(p)} photos supplémentaires à facturer</div>` : '');
-  return `<a href="#" class="row prow" data-a="progOpen" data-id="${esc(p.id)}"><div style="flex:1"><div style="font-weight:600">${esc(p.client)}${p.prestation ? ' · ' + esc(p.prestation) : ''}</div><div class="s">${meta || (p.date ? '' : 'Date à fixer')}</div>${afaire}${chv}${rep ? `<div class="s neg">À reprendre (${num(p.reprises)} fois) : « ${esc(rep.note || '')} »</div>` : ''}${p.aCompleter && staff() ? '<div class="s neg">À compléter</div>' : ''}</div>${tag}</a>`;
+  return `<a href="#" class="row prow" data-a="progOpen" data-id="${esc(p.id)}"><div style="flex:1"><div style="font-weight:600">${esc(p.client)}${p.prestation ? ' · ' + esc(p.prestation) : ''}</div><div class="s">${meta || (p.date ? '' : 'Date à fixer')}</div>${p.aPayer && !p.annule ? `<div class="note" style="color:var(--amb)">Créé par ${esc(p.creePar || '')} · paiement à compléter</div>` : ''}${afaire}${chv}${rep ? `<div class="s neg">À reprendre (${num(p.reprises)} fois) : « ${esc(rep.note || '')} »</div>` : ''}${p.aCompleter && staff() ? '<div class="s neg">À compléter</div>' : ''}</div>${tag}</a>`;
 }
 function vProgrammes() {
   const all = S.progs.filter(p => !p.annule);
@@ -1219,7 +1228,7 @@ function vProgrammes() {
   const tabs = staff() ? '' : `<div class="sub"><button class="btn sm g" data-a="ptab" data-v="mes">Mes travaux</button><button class="btn sm d" data-a="ptab" data-v="tous">Tous les programmes</button></div>`;
   return `<h1 class="t">Programmes</h1>${tabs}
   <div class="stack">${rappel}${prioSec}${suppSec}
-  ${staff() || canLiv() ? `<div class="btns">${staff() ? '<button class="btn p" data-a="progNew">+ Nouveau programme</button>' : ''}<button class="btn wa" data-a="progPdf">PDF du ${day === today() ? 'jour' : esc(dLy(day))} → WhatsApp</button></div>` : ''}
+  ${staff() || canLiv() || canCreer() ? `<div class="btns">${canCreer() ? '<button class="btn p" data-a="progNew">+ Nouveau programme</button>' : ''}${staff() || canLiv() ? `<button class="btn wa" data-a="progPdf">PDF du ${day === today() ? 'jour' : esc(dLy(day))} → WhatsApp</button>` : ''}</div>` : ''}
   <div class="kpis">${k(dayL.length, day === today() ? "Aujourd'hui" : esc(dLy(day)))}${k(open.filter(p => p.statut === 'post').length, 'En post-production')}${k(open.filter(p => p.statut === 'termine').length, 'À vérifier')}${k(open.filter(p => p.statut === 'valide').length, 'Prêts à livrer')}${k(open.filter(enRetard).length, 'En retard', true)}</div>
   ${strip}
   ${staff() ? sec('À compléter (créés depuis la saisie)', all.filter(p => p.aCompleter && p.statut !== 'livre'), 'neg') : ''}
@@ -1252,11 +1261,19 @@ function vProg() {
   const repBox = UI.rep === p.id ? `<div class="card stack" style="border-color:#b0102a"><label class="fld">Ce qu'il faut reprendre (obligatoire)<textarea id="repNote" placeholder="ex. peau trop lissée sur 3 photos, recadrer la photo 4…"></textarea></label><div class="btns"><button class="btn p" data-a="prepOk" data-id="${esc(p.id)}">Renvoyer en post-production</button><button class="btn g" data-a="prepNo">Retour</button></div></div>` : '';
   const ponct = [p.arrivee ? L('Client arrivé', `${tL(p.arrivee.quand)} · ${esc(retardTxt(retardMin(p, p.arrivee)))} <span class="note">(noté par ${esc(p.arrivee.parNom)})</span>`) : '', p.depart ? L('Départ du studio', `${tL(p.depart.quand)} <span class="note">(${esc(p.depart.parNom)})</span>`) : '', p.surPlace ? L('Arrivée sur place', `${tL(p.surPlace.quand)} · ${esc(retardTxt(retardMin(p, p.surPlace)))} <span class="note">(${esc(p.surPlace.parNom)})</span>`) : ''].join('');
   const et = (p.etapes || []).map(e => `<div class="st"><span class="dot ${e.s === 'reprendre' ? 'r' : ''}"></span><div><div style="font-weight:600;font-size:14px">${esc(SL[e.s] || e.s)}${e.s === 'reprendre' && e.pour ? ' · travail de ' + esc(e.pour) : ''}</div><div class="note">${esc(e.parNom)} · ${dL(e.quand)} ${tL(e.quand)}</div>${e.note ? `<div class="${e.s === 'reprendre' ? 'warn' : 'note'}" style="margin-top:4px">${e.s === 'reprendre' ? '« ' + esc(e.note) + ' »' : esc(e.note)}</div>` : ''}</div></div>`).join('');
-  const livBox = canLiv() && !p.annule && p.statut !== 'livre' && seanceFaite(p) ? `<div class="card stack" style="border-color:${p.livraison ? 'var(--line)' : '#b0102a'}"><h2>Après la séance</h2>
-    <p class="note">À remplir juste après le point avec l'équipe. Seules ces deux informations changent : le reste du programme ne bouge pas.</p>
+  const team = [...new Set([...S.equipeNoms, ...S.users.filter(u => u.role === 'prog' && u.actif).map(u => u.nom)])];
+  const D_ = p.decls || [];
+  const livBox = canLiv() && !p.annule && p.statut !== 'livre' && seanceFaite(p) ? `<div class="card stack" style="border-color:${p.livraison && (p.photographe || !estPhoto(p)) ? 'var(--line)' : '#b0102a'}"><h2>Après la séance</h2>
+    <p class="note">À remplir juste après le point avec l'équipe. Seules ces informations changent : le reste du programme ne bouge pas.</p>
+    ${true ? `<div class="grid2"><label class="fld">Qui a fait les photos ?${estPhoto(p) ? '' : ' <span class="note">(optionnel)</span>'}<select id="lv_ph"><option value="">Choisir…</option>${team.map(n => opt(n, n, p.photographe || '')).join('')}</select></label>
+    <label class="fld">Où ?<select id="lv_ou">${opt('Studio', 'Au studio', p.lieuSeance || (horsStudio(p) ? 'Hors studio' : 'Studio'))}${opt('Hors studio', 'Hors studio', p.lieuSeance || (horsStudio(p) ? 'Hors studio' : 'Studio'))}</select></label></div>` : ''}
     <div class="grid2"><label class="fld">Photos sélectionnées par le client<input id="lv_sel" inputmode="numeric" value="${esc(p.photosSel || '')}" placeholder="${num(p.nbPhotos) ? 'prévues : ' + num(p.nbPhotos) : 'ex. 25'}"></label>
     <label class="fld">Date de livraison convenue<input id="lv_date" type="date" value="${esc(p.livraison || '')}"></label></div>
     ${estPhoto(p) ? '<p class="note">Photos : 72 h après la séance au plus tard. Vous pouvez livrer avant.</p>' : '<p class="note">Événement ou vidéo : mettez la date fixée avec le client.</p>'}
+    <div class="grid2"><label class="fld">Argent reçu sur place (si le client a payé)<input id="lv_m" inputmode="numeric" placeholder="ex. 10000"></label>
+    <label class="fld">Comment ?<select id="lv_mode">${opt('Espèces', 'En espèces')}${opt('Mobile Money', 'Par Mobile Money')}${opt('Déjà payé', 'Le client dit avoir déjà payé')}</select></label></div>
+    ${D_.length ? `<div class="note">${D_.map(d => `${fmt(d.montant)} F ${d.dit ? 'déjà payés selon le client' : 'en ' + esc(d.mode.toLowerCase())} · déclaré par ${esc(d.parNom)} le ${dL(d.quand)} · ${d.ok === true ? '✓ confirmé' : d.ok === 'ecarte' ? 'écarté' : 'en attente de confirmation'}`).join('<br>')}</div>` : ''}
+    <p class="note">L'argent noté ici est une simple déclaration : Prince ou l'assistante le confirme ensuite dans les finances.</p>
     <div class="btns"><button class="btn p" data-a="plivOk" data-id="${esc(p.id)}">Enregistrer</button></div>
     ${p.livPar ? `<div class="note">Dernière mise à jour : ${esc(p.livPar)} · ${dL(p.livA)} ${tL(p.livA)}</div>` : ''}</div>` : '';
   const annBox = staff() && !p.annule && p.statut !== 'livre' ? (UI.pann === p.id ? `<div class="card stack" style="border-color:#b0102a"><label class="fld">Pourquoi le programme est-il annulé ?<input id="pannMotif" placeholder="ex. le client a annulé le mariage"></label><div class="btns"><button class="btn p" data-a="pannOk" data-id="${esc(p.id)}">Annuler le programme</button><button class="btn g" data-a="pannNo">Retour</button></div><p class="note">Le paiement n'est pas touché : s'il faut rembourser ou annuler un paiement, fais-le dans l'opération.</p></div>` : `<button class="btn sm g" data-a="pann" data-id="${esc(p.id)}">Le client a annulé</button>`) : '';
@@ -1266,6 +1283,7 @@ function vProg() {
   <div class="cols"><div class="stack">
     <div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.prestation || PT[p.type] || '')}</b>${enRetard(p) ? '<span class="pchip c-ret">En retard</span>' : `<span class="pchip ${c}">${l}</span>`}</div>
       ${L('Type', esc(PT[p.type] || ''))}${(J => L(J.length > 1 ? 'Jours (' + J.length + ')' : 'Date et heure', J.length ? J.map(j => esc(dLy(j.date)) + ' · ' + esc(plage(j)) + (j.note ? ' <span class="note">· ' + esc(j.note) + '</span>' : '')).join('<br>') : '<span class="neg">À fixer</span>'))(joursOf(p))}${L('Lieu', esc(p.lieu || ''))}${L('Photos prévues', p.nbPhotos ? String(num(p.nbPhotos)) : '')}${L('Vidéos prévues', p.nbVideos ? String(num(p.nbVideos)) : '')}
+      ${canLiv() ? L('Paiement', paieTxt(p)) : ''}${p.photographe ? L('Photos faites par', esc(p.photographe) + (p.lieuSeance ? ' · ' + esc(p.lieuSeance.toLowerCase()) : '')) : ''}
       ${L('Équipe', (p.equipe || []).length ? esc(p.equipe.join(', ')) : '<span class="neg">À définir</span>')}${L('Livraison', p.livraison ? esc(dLy(p.livraison)) + (livAlert(p) ? ` <span class="pchip ${livAlert(p).cls}">${livAlert(p).txt}</span>` : '') : (seanceFaite(p) ? '<span class="neg">à fixer</span>' : ''))}${L('Photos sélectionnées', num(p.photosSel) ? num(p.photosSel) + (staff() && photosSupp(p) ? ` <span class="neg">(+${photosSupp(p)} à facturer)</span>` : '') : '')}${L('Téléphone du client', p.tel ? `<a href="tel:+${esc((phone(p.tel) || {}).e || '')}">${esc(telAff(p.tel))}</a>` : '')}${p.wa ? L('WhatsApp', esc(telAff(p.wa))) : ''}${staff() ? L('Code', esc(p.code || '')) : ''}${L('Reprises', num(p.reprises) ? num(p.reprises) + ' fois' : '')}${p.note ? L('Note', esc(p.note)) : ''}${ponct}
       ${p.annule ? `<div class="warn" style="margin-top:8px">Programme annulé${p.annuleMotif ? ' : ' + esc(p.annuleMotif) : ''}</div>` : ''}${p.absent ? '<div class="warn" style="margin-top:8px">Le client ne s\'est pas présenté. Modifie le programme pour lui donner une nouvelle date.</div>' : ''}
       ${staff() && !p.annule ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(p.id)}">${p.aCompleter ? 'Compléter' : 'Modifier ou reporter'}</button>${annBox}</div>` : ''}</div>
@@ -1300,6 +1318,7 @@ function vProgForm() {
     ${S.equipeNoms.length ? `<div class="btns">${S.equipeNoms.map(n => `<button class="btn sm g" data-a="pfAdd" data-n="${esc(n)}">+ ${esc(n)}</button>`).join('')}</div>` : ''}
     <label class="fld">Date de livraison promise au client (optionnel)<input id="pf_livraison" type="date" value="${v('livraison')}"></label>
     <label class="fld">Note pour l'équipe (optionnel, sans montant)<input id="pf_note" value="${v('note')}"></label>
+    ${!staff() && !f.id ? `<label class="fld">Le client dit avoir déjà payé (optionnel)<input id="pf_dit" inputmode="numeric" value="${v('dit')}" placeholder="montant en F, ex. 10000"></label><p class="note">Prince ou l'assistante vérifient ensuite dans les finances.</p>` : ''}
     <div class="btns"><button class="btn p" data-a="progSave">Enregistrer le programme</button><button class="btn g" data-a="nav" data-v="programmes">Annuler</button></div>
   </form>
   <div class="calc"><h2>Bon à savoir</h2><p class="note">Quand un rendez-vous est enregistré dans Saisir (nouvelle prestation ou événement), le programme se crée tout seul ici, marqué « À compléter ». Il suffit alors d'ajouter ce qui manque.</p><p class="note">Sans équipe, le programme s'affiche « Équipe à définir ». Le jour J, n'importe qui peut toucher « Je m'en occupe ».</p><p class="note">Ne mets aucun montant : l'équipe voit cette page.</p></div></div>`;
@@ -1373,6 +1392,42 @@ function vPdf() {
   <p class="note">Touche « Partager », choisis WhatsApp, puis le groupe de l'équipe. Le PDF ne contient aucun montant.</p></div></div>`;
 }
 
+/* ---------- paiements des programmes ---------- */
+function paieOf(p) {
+  if (staff()) { const e = creances().find(x => ckey(x.nom) === ckey(p.client)); return e ? {paye:e.paye, reste:e.reste} : {paye:0, reste:0}; }
+  return p.paie || null;
+}
+function paieTxt(p) {
+  const x = paieOf(p);
+  const att = (p.decls || []).filter(d => d.ok === false).reduce((a, d) => a + num(d.montant), 0);
+  const w = att ? `<br><span class="note">${F_(att)} déclarés sur place, à confirmer</span>` : '';
+  if (!x || (!x.paye && !x.reste)) return (p.aPayer ? '<span style="color:var(--amb)">Aucun paiement enregistré</span>' : '<span class="note">Aucun paiement enregistré</span>') + w;
+  return (x.paye ? `Payé : <b>${F_(x.paye)}</b>` : '') + (x.reste ? `${x.paye ? ' · ' : ''}<span class="neg">Reste : ${F_(x.reste)}</span>` : ' · <span class="ok">soldé</span>') + w;
+}
+async function syncPaie() {
+  if (!staff()) return 0;
+  let ch = 0; const lim = plusJours(today(), -60);
+  for (const p of S.progs.filter(p => !p.annule && p.statut !== 'livre' && (p.date || '9') >= lim)) {
+    const x = paieOf(p), old = p.paie || {};
+    if (num(old.paye) === x.paye && num(old.reste) === x.reste) continue;
+    try { await DB.update('progs', p.id, {paie:x}); p.paie = x; ch++; } catch (e) { console.warn(e); break; }
+  }
+  return ch;
+}
+function progPayCard() {
+  if (!staff()) return '';
+  const aP = S.progs.filter(p => p.aPayer && !p.annule);
+  const dc = S.progs.flatMap(p => (p.decls || []).map((d, i) => ({p, d, i}))).filter(x => x.d.ok === false);
+  if (!aP.length && !dc.length) return '';
+  return `<div class="card" style="border-color:var(--amb)">
+  ${aP.length ? `<h2>Programmes sans paiement (${aP.length})</h2>${aP.map(p => `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)}${p.prestation ? ' · ' + esc(p.prestation) : ''}</div><div class="s">${p.date ? esc(dLy(p.date)) + ' · ' : ''}créé par ${esc(p.creePar || '')}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppPay" data-id="${esc(p.id)}">Saisir le paiement</button><button class="btn sm g" data-a="ppNone" data-id="${esc(p.id)}">Pas de paiement</button></div></div>`).join('')}` : ''}
+  ${dc.length ? `<h2 style="margin-top:${aP.length ? 12 : 0}px">Argent déclaré par l'équipe · à vérifier (${dc.length})</h2>${dc.map(({p, d, i}) => d.dit ? `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)} dit avoir déjà payé ${F_(d.montant)}</div><div class="s">Noté par ${esc(d.parNom)} le ${dL(d.quand)} · selon les finances : ${(x => x.paye ? 'payé ' + F_(x.paye) : 'aucun paiement trouvé')(paieOf(p))}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppDit" data-id="${esc(p.id)}" data-i="${i}">C'est juste</button><button class="btn sm d" data-a="ppDecl" data-id="${esc(p.id)}" data-i="${i}">Saisir le paiement</button><button class="btn sm g" data-a="ppEcart" data-id="${esc(p.id)}" data-i="${i}">Introuvable</button></div></div>` : `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)} · ${F_(d.montant)}</div><div class="s">${esc(d.mode)} · déclaré par ${esc(d.parNom)} le ${dL(d.quand)} ${tL(d.quand)}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppDecl" data-id="${esc(p.id)}" data-i="${i}">Saisir dans les finances</button><button class="btn sm g" data-a="ppEcart" data-id="${esc(p.id)}" data-i="${i}">Écarter</button></div></div>`).join('')}<p class="note">Vérifie que l'argent est bien dans la caisse ou sur la SIM avant de le saisir.</p>` : ''}</div>`;
+}
+function ppForm(p, x = {}) {
+  const deja = creances().some(e => ckey(e.nom) === ckey(p.client));
+  const J = joursOf(p)[0] || {};
+  return newForm('entree', {st:deja && x.reste ? 'reste' : (p.type === 'evenement' ? 'evenement' : 'prestation'), client:p.client || '', tel:p.tel || '', wa:p.wa || '', prestation:p.prestation || '', photos:p.nbPhotos ? String(p.nbPhotos) : '', rdvDate:J.date || p.date || '', rdvHeure:J.debut || p.heure || '', progId:p.id, ...x});
+}
 /* ---------- Stats travaux (Prince) ---------- */
 function eTravaux() {
   const m = UI.smonth || today().slice(0, 7);
@@ -1398,11 +1453,18 @@ function eTravaux() {
   <div class="kpis">${k(pm.length, 'Programmes du mois')}${k(livres.length, 'Livrés')}${k(aTemps, 'Livrés à temps')}${k(livres.length - aTemps, 'Livrés en retard', true)}</div>
   <div class="card scroll"><h2>Par personne</h2>${team.length ? `<table style="width:100%;border-collapse:collapse;font-size:14px"><tr style="color:var(--mut);font-size:12.5px;text-align:left"><th style="padding:6px 4px">Personne</th><th>Terminés</th><th>Repris</th><th>Livrés en retard</th><th>Validés du 1er coup</th></tr>${rows.map(r => `<tr style="border-top:1px solid var(--line)"><td style="padding:8px 4px;font-weight:600">${esc(r.u.nom)}</td><td class="n">${r.t}</td><td class="n ${r.r ? 'neg' : ''}">${r.r}</td><td class="n ${r.ret ? 'neg' : ''}">${r.ret}</td><td class="n">${r.taux == null ? '—' : r.taux + ' %'}</td></tr>`).join('')}</table>` : '<p class="note">Personne n\'a encore le rôle « Programmes seulement ». Ajoute-les dans Équipe et accès.</p>'}
   <p class="note">Seuls le chef technique, les photographes et les vidéastes (rôle Programmes) sont comptés. « Repris » compte chaque renvoi en post-production.</p></div>
+  ${seancesCard(m)}
   <div class="cols"><div class="card"><h2>Arrivée des clients au studio</h2>${cl.length ? `<div class="l"><span>Arrivées notées</span><span class="n">${cl.length}</span></div><div class="l"><span>Clients en retard (plus de 10 min)</span><span class="n neg">${cl.filter(x => x > 10).length}</span></div><div class="l"><span>Retard moyen</span><span class="n">${Math.round(cl.reduce((s, x) => s + Math.max(0, x), 0) / cl.length)} min</span></div>` : '<p class="note">Aucune arrivée notée ce mois-ci.</p>'}</div>
   <div class="card"><h2>Équipe sur les événements et hors studio</h2>${eq.length ? `<div class="l"><span>Arrivées sur place notées</span><span class="n">${eq.length}</span></div><div class="l"><span>À l'heure</span><span class="n ok">${eq.filter(x => x.m <= 5).length}</span></div><div class="l"><span>En retard</span><span class="n neg">${eq.filter(x => x.m > 5).length}</span></div>${eq.filter(x => x.m > 5).map(x => `<div class="s">${esc(x.p.client)} · prévu ${esc(hL(x.p.heure))} · ${esc(retardTxt(x.m))}${x.p.equipe && x.p.equipe.length ? ' · ' + esc(x.p.equipe.join(', ')) : ''}</div>`).join('')}` : '<p class="note">Aucune arrivée sur place notée ce mois-ci.</p>'}</div></div>
   <p class="note">Ces heures sont notées par l'équipe elle-même dans l'appli : elles ne valent que si chacun touche le bouton au bon moment.</p></div>`;
 }
 
+function seancesCard(m) {
+  const dS = p => { const e = (p.etapes || []).find(e => e.s === 'seance' || e.s === 'jourfait'); return e ? ymd(e.quand) : (p.date || ''); };
+  const L = S.progs.filter(p => p.photographe && !p.annule && dS(p).slice(0, 7) === m).sort((a, b) => dS(a) < dS(b) ? -1 : 1);
+  const G = new Map(); for (const p of L) G.set(p.photographe, [...(G.get(p.photographe) || []), p]);
+  return `<div class="card"><h2>Séances photo du mois · ${fmt(PAIE_SEANCE)} F par séance</h2>${[...G].map(([n, P_]) => `<details style="border-bottom:1px solid var(--line);padding:6px 0"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px"><span><b>${esc(n)}</b> · ${P_.length} séance${P_.length > 1 ? 's' : ''}</span><span class="n">${F_(P_.length * PAIE_SEANCE)}</span></summary>${P_.map(p => `<div class="s" style="padding:4px 0 0 12px">${esc(dLy(dS(p)))} · ${esc(p.client)}${p.prestation ? ' · ' + esc(p.prestation) : ''} · ${esc((p.lieuSeance || '').toLowerCase())}${p.opId || paieOf(p).paye ? '' : ' · <span style="color:var(--amb)">aucun paiement</span>'}</div>`).join('')}</details>`).join('') || '<p class="note">Aucune séance photo notée ce mois-ci.</p>'}<p class="note">Compté à partir de « Qui a fait les photos », rempli après la séance. Touche un nom pour voir la liste et la comparer avec ta fiche papier. Une séance sans paiement mérite une question.</p></div>`;
+}
 /* ---------- données de démo des programmes ---------- */
 function demoProgs() {
   const d = n => { const x = new Date(); x.setDate(x.getDate() + n); return ymd(x); };
@@ -1435,13 +1497,19 @@ const PA = {
   pann: t => { UI.pann = t.dataset.id; render(); },
   pannNo: () => { UI.pann = null; render(); },
   pannOk: async t => { const m = (($('#pannMotif') || {}).value || '').trim(); if (!m) { toast('Indique pourquoi.'); return; } const p = S.progs.find(x => x.id === t.dataset.id); await progStep(p, 'annule', {note:m}); UI.pann = null; toast('Programme annulé'); render(); },
-  plivOk: async t => { const p = S.progs.find(x => x.id === t.dataset.id); const sel = num(($('#lv_sel') || {}).value), dt = (($('#lv_date') || {}).value || '');
-    if (!sel && !dt) { toast('Indique le nombre de photos ou la date de livraison.'); return; }
-    const old = `${num(p.photosSel) || '—'} photos, ${p.livraison ? dLy(p.livraison) : 'pas de date'}`;
-    const patch = {photosSel:sel || '', livraison:dt, livPar:S.me.nom, livA:nowISO()};
-    patch.etapes = [...(p.etapes || []), {s:'livr', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:`${sel ? sel + ' photos sélectionnées' : ''}${sel && dt ? ' · ' : ''}${dt ? 'livraison le ' + dLy(dt) : ''}${p.livPar ? ' (avant : ' + old + ')' : ''}`}];
+  plivOk: async t => { const p = S.progs.find(x => x.id === t.dataset.id); const v = id => (($('#' + id) || {}).value || '').trim();
+    const sel = num(v('lv_sel')), dt = v('lv_date'), ph = v('lv_ph'), ou = v('lv_ou'), m = num(v('lv_m')), mode = v('lv_mode') || 'Espèces';
+    if (estPhoto(p) && !ph && !p.photographe) { toast('Indique qui a fait les photos.'); return; }
+    if (!sel && !dt && !ph && !m) { toast('Indique au moins une information.'); return; }
+    const notes = [], patch = {livPar:S.me.nom, livA:nowISO()};
+    if (sel !== num(p.photosSel)) { patch.photosSel = sel || ''; if (sel) notes.push(sel + ' photos sélectionnées'); }
+    if (dt !== (p.livraison || '')) { patch.livraison = dt; if (dt) notes.push('livraison le ' + dLy(dt)); }
+    if (ph && (ph !== p.photographe || ou !== p.lieuSeance)) { patch.photographe = ph; patch.lieuSeance = ou; notes.push('photos faites par ' + ph + (ou ? ' (' + ou.toLowerCase() + ')' : '')); }
+    if (m > 0) { const dit = mode === 'Déjà payé'; patch.decls = [...(p.decls || []), {montant:m, mode:dit ? '' : mode, dit, par:S.me.email, parNom:S.me.nom, quand:nowISO(), ok:false}]; notes.push(dit ? 'le client dit avoir déjà payé ' + fmt(m) + ' F' : fmt(m) + ' F reçus sur place (' + mode.toLowerCase() + ')'); }
+    if (!notes.length) { toast('Rien de nouveau à enregistrer.'); return; }
+    patch.etapes = [...(p.etapes || []), {s:'livr', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:notes.join(' · ')}];
     await DB.update('progs', p.id, patch); Object.assign(p, patch);
-    await log('Livraison fixée', `${p.client} · ${patch.etapes.slice(-1)[0].note}`); toast('Enregistré'); render(); },
+    await log('Après la séance', `${p.client} · ${notes.join(' · ')}`); toast('Enregistré'); render(); },
   pfFix: () => { if (UI.pf) UI.pf.conflits = null; render(); },
   pfjAdd: () => { const f = readPF(); const last = f.jours[f.jours.length - 1] || {}; let d = ''; if (last.date) { const x = new Date(last.date + 'T12:00'); x.setDate(x.getDate() + 1); d = ymd(x); } f.jours.push({date:d, debut:last.debut || '', fin:last.fin || ''}); f.conflits = null; render(); },
   pfjDel: t => { const f = readPF(); f.jours.splice(+t.dataset.i, 1); f.conflits = null; render(); },
@@ -1464,15 +1532,21 @@ const PA = {
       d.etapes = [...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:rep}];
       await DB.update('progs', p.id, d); Object.assign(p, d); await log('Programme modifié', d.client); UI.prog = p.id; S.view = 'prog';
     } else {
-      const p = {id:uid(), ...d, code:'', opId:'', statut:'prevu', reprises:0, creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO()}]};
+      const p = {id:uid(), ...d, ...(num(f.dit) > 0 && !staff() ? {decls:[{montant:num(f.dit), mode:'', dit:true, par:S.me.email, parNom:S.me.nom, quand:nowISO(), ok:false}]} : {}), code:'', opId:'', statut:'prevu', reprises:0, aPayer:!staff(), creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO()}]};
       await DB.add('progs', p); S.progs.push(p); await log('Programme créé', `${d.client}${d.date ? ' · ' + dLy(d.date) : ''}`); UI.pday = d.date || UI.pday; S.view = 'programmes';
     }
-    UI.pf = null; toast('Programme enregistré'); render(); scrollTo(0, 0);
+    UI.pf = null; toast(f.id || staff() ? 'Programme enregistré' : 'Programme enregistré · le paiement sera complété par Prince ou l\'assistante'); render(); scrollTo(0, 0);
   },
   pstep: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; await progStep(p, t.dataset.s); toast(SL[t.dataset.s] + ' ✓'); render(); },
   prep: t => { UI.rep = t.dataset.id; render(); const n = $('#repNote'); if (n) n.focus(); },
   prepNo: () => { UI.rep = null; render(); },
   prepOk: async t => { const note = (($('#repNote') || {}).value || '').trim(); if (!note) { toast('Écris ce qu\'il faut reprendre.'); return; } const p = S.progs.find(x => x.id === t.dataset.id); await progStep(p, 'reprendre', {note}); UI.rep = null; toast('Renvoyé en post-production'); render(); },
+  ppPay: t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; F = ppForm(p); S.view = 'saisir'; render(); scrollTo(0, 0); },
+  ppNone: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; const patch = {aPayer:false, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Marqué sans paiement'}]}; await DB.update('progs', p.id, patch); Object.assign(p, patch); await log('Programme sans paiement', p.client); toast('Noté : pas de paiement'); render(); },
+  ppDecl: t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; const i = +t.dataset.i, d = (p.decls || [])[i]; if (!d) return;
+    F = ppForm(p, {recu:String(d.montant), compte:d.mode === 'Mobile Money' ? 'SIM Assistante' : 'Caisse', declIdx:i, reste:resteDe(p.client) > 0, note:d.dit ? `Avance payée avant la séance, signalée par ${d.parNom}` : `Déclaré sur place par ${d.parNom}`}); if (F.st === 'reste') F.prix = ''; delete F.reste; S.view = 'saisir'; render(); scrollTo(0, 0); },
+  ppDit: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; const i = +t.dataset.i; const D = (p.decls || []).map((d, k) => k === i ? {...d, ok:true, okPar:S.me.nom, okA:nowISO()} : d); await DB.update('progs', p.id, {decls:D}); p.decls = D; await log('Avance confirmée', `${p.client} · ${fmt(D[i].montant)} F`); toast('Confirmé'); render(); },
+  ppEcart: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; const i = +t.dataset.i; const D = (p.decls || []).map((d, k) => k === i ? {...d, ok:'ecarte', okPar:S.me.nom, okA:nowISO()} : d); await DB.update('progs', p.id, {decls:D}); p.decls = D; await log('Déclaration écartée', `${p.client} · ${fmt(D[i].montant)} F`); toast('Déclaration écartée'); render(); },
   progPdf: async () => { UI.pdf = await buildPdf(UI.pday || today()); S.view = 'pdf'; render(); scrollTo(0, 0); await log('PDF du programme', UI.pdf.name); },
   pdfShare: async () => { const f = new File([UI.pdf.blob], UI.pdf.name, {type:'application/pdf'});
     if (navigator.canShare && navigator.canShare({files:[f]})) { try { await navigator.share({files:[f], title:'Programme PrinceA Studio'}); } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible : télécharge le PDF.'); } }
@@ -1808,7 +1882,7 @@ const A = {
   imputer: async () => { const r = sumRep(valid()); const aff = $('#impAff').value; const o = {id:uid(), type:'imputation', montant:r.ecart, aff, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO(), note:'Imputation des écarts de caisse'}; o.c = calc(o); await DB.add('ops', o); S.ops.push(o); await log('Écart imputé', `${fmt(r.ecart)} F sur ${BK[aff]}`); toast('Écart imputé'); render(); },
   setCode: async t => { const id = t.dataset.id, c = ($('#nc_' + CSS.escape(id)) || {}).value || ''; if (!/^\d{6}$/.test(c)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } const u = S.users.find(x => x.id === id); const h = await codeHash(u.email, c); await DB.update('users', id, {codeHash:h}); u.codeHash = h; if (u.email === S.me.email) S.me.codeHash = h; await log('Code changé', u.nom); toast('Code changé'); render(); },
   toggleU: async t => { const u = S.users.find(x => x.id === t.dataset.id); await DB.update('users', u.id, {actif:!u.actif}); u.actif = !u.actif; await syncEquipe(); await log(u.actif ? 'Accès rétabli' : 'Accès coupé', u.nom); render(); },
-  addU: async () => { const email = $('#nu_email').value.trim().toLowerCase(), nom = $('#nu_nom').value.trim(), role = $('#nu_role').value, code = $('#nu_code').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Adresse Gmail invalide.'); return; } if (!nom) { toast('Indique un nom.'); return; } if (!/^\d{6}$/.test(code)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } if (S.users.some(u => u.email === email)) { toast('Cette adresse est déjà dans l\'équipe.'); return; } const u = {email, nom, role, actif:true, peutValider:$('#nu_peutValider').checked, peutLivrer:$('#nu_peutLivrer').checked, codeHash:await codeHash(email, code)}; await DB.set('users', email, u); S.users.push({...u, id:email}); await syncEquipe(); await log('Personne ajoutée', `${nom} · ${email} · ${ROLE[role]}`); toast('Personne ajoutée'); render(); },
+  addU: async () => { const email = $('#nu_email').value.trim().toLowerCase(), nom = $('#nu_nom').value.trim(), role = $('#nu_role').value, code = $('#nu_code').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Adresse Gmail invalide.'); return; } if (!nom) { toast('Indique un nom.'); return; } if (!/^\d{6}$/.test(code)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } if (S.users.some(u => u.email === email)) { toast('Cette adresse est déjà dans l\'équipe.'); return; } const u = {email, nom, role, actif:true, peutValider:$('#nu_peutValider').checked, peutLivrer:$('#nu_peutLivrer').checked, peutCreer:$('#nu_peutCreer').checked, codeHash:await codeHash(email, code)}; await DB.set('users', email, u); S.users.push({...u, id:email}); await syncEquipe(); await log('Personne ajoutée', `${nom} · ${email} · ${ROLE[role]}`); toast('Personne ajoutée'); render(); },
   saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), seuil:P().seuil}; await DB.set('params', 'general', p); S.params = p; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo`); toast('Réglages enregistrés'); render(); },
   addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); render(); },
   delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); render(); },
