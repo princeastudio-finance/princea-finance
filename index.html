@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.11";
+const VERSION = "1.12";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -348,6 +348,7 @@ async function syncAll(bg) {
   SYNC.busy = (async () => {
     let ch = 0;
     try { for (const c of staff() ? ['ops', 'journees', 'inbox', 'progs'] : ['progs']) ch += await syncColl(c); } catch (e) { console.warn('sync', e); }
+    try { ch += await autoTri(); } catch (e) { console.warn('tri', e); }
     if (bg && ch && S.phase === 'app' && !['saisir', 'progForm'].includes(S.view) && !(UI.rv && UI.rv.edit) && !document.activeElement.matches('input,textarea,select')) render();
     return ch;
   })();
@@ -384,7 +385,7 @@ async function autoClose() {
 /* ---------- données de démonstration ---------- */
 async function seedDemo() {
   const d = {users:{}, params:{general:{...DEF_PARAMS, id:'general'}}, prestations:{}, ops:{}, journees:{}, journal:{}};
-  d.inbox = {i1:{id:'i1', sim:'prince', sms:'Transfert 25400F de KOFFI AMADOU (22997000000) 2026-12-12 10:05:12 Ref:1 Solde:92402F ID:13602770001.'}, i2:{id:'i2', sim:'assistante', sms:'Transfert 5000F de MAMAN (22996000000) 2026-12-12 11:40:03 Ref:1 Solde:97402F ID:13602770002.'}, i3:{id:'i3', sim:'prince', sms:'Transfert 50000F a XXXXXXXXXXXX(XXXXXXXXXXX) 2026-12-12 14:45:05 Frais: 100F Solde:6752F Ref: G ID: 13613080259.Nouvelle App MoMo https://onelink.to/va7cnt'}};
+  d.inbox = {"i1": {"id": "i1", "sim": "prince", "sms": "Transfert 25400F de KOFFI AMADOU (2290197000000) 2026-12-12 10:05:12 Ref:1 Solde:92402F ID:13602770001.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i2": {"id": "i2", "sim": "assistante", "sms": "Depot recu 15000F de MERCI GEST 1 (2290154000000 - RBCCM COT 21 A 70000) le 2026-12-12 11:40:03 Solde:97402F ID:13602770002Frais:0F.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i3": {"id": "i3", "sim": "prince", "sms": "Transfert 10200F a VERONIQUE TEST(2290197600000) 2026-12-13 13:07:47 Frais: 100F Solde:1335F Ref: G ID: 13620849668.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i4": {"id": "i4", "sim": "assistante", "sms": "Retrait 3000F via NONFON SERVICES IFU(ABOMEY-CALAVI) (2290146000000 - RB/ABC/ 25 A 120000) 2026-12-13 13:53:58 Solde:11702F Frais:125F ID:13621213921.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i5": {"id": "i5", "sim": "prince", "sms": "Paiement 500F a MTN BUNDLES 2026-12-13 14:43:03 Frais:0F Solde:16202F ID:13621583951 Ref:Frommessage"}, "i6": {"id": "i6", "sim": "assistante", "sms": "Paiement 1000F a MTN BUNDLES 2026-12-13 15:35:03 Frais:0F Solde:35859F ID:13533019574 Ref:Frommessage"}, "i7": {"id": "i7", "sim": "assistante", "sms": "Paiement 1900F a  KOUNOU BOUTIQUE LVC (2290159000000) 2026-12-12 02:54:51 Frais:0F Solde:59002F ID:13609163498.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i8": {"id": "i8", "sim": "assistante", "sms": "Compteur: 14349441254\n Code STS: 1111 2222 3333 4444 5555\n Kwh: 32.7868852459kwh\n Entretien: 0FCFA\n Arrieres: 0.00F."}, "i9": {"id": "i9", "sim": "assistante", "sms": "Paiement 5000F a MFS DIRECT SBEE 2026-12-13 19:20:30 Frais:50F Solde:10409F ID:13570281092 Ref:-.Nouvelle App MoMo https://onelink.to/va7cnt"}, "i10": {"id": "i10", "sim": "prince", "sms": "Paiement 7000F a Carte Virtuelle MTN MoMo 2026-12-13 14:57:23 Frais:0F Solde:40554F ID:13550936407 Ref:Card top up"}, "i11": {"id": "i11", "sim": "assistante", "sms": "Votre paiement de 100 XOF FCFA a MTN BUNDLES (2290152283970) a echoue. Message: Frommessage Date: 2026-12-11 00:02:35"}, "i12": {"id": "i12", "sim": "assistante", "sms": "MoMo: operation 2000F effectuee 2026-12-13 16:00:00 Solde:8409F ID:13570289999"}};
   const U = [['prince@demo.princea','Prince','admin','111111'],['assistante@demo.princea','Assistante de direction','saisie','222222'],['secretaire@demo.princea','Secrétaire comptable','saisie','333333'],['jean@demo.princea','Jean','prog','444444',true,true],['marc@demo.princea','Marc','prog','555555'],['ines@demo.princea','Ines','prog','666666']];
   for (const [email, nom, role, code, pv, pl] of U) d.users[email] = {id:email, email, nom, role, actif:true, peutValider:role === 'saisie' || !!pv, peutLivrer:role === 'saisie' || !!pl, codeHash:await codeHash(email, code)};
   d.params.equipe = {id:'equipe', noms:['Jean','Marc','Ines']};
@@ -430,7 +431,7 @@ async function seedDemo() {
 function applyTheme() { const t = LS.get('pf_theme', 'auto'); const r = document.documentElement; if (t === 'auto') { if (!r.dataset.hostTheme) r.removeAttribute('data-theme'); } else r.setAttribute('data-theme', t); }
 /* ---------- Dépôts MoMo en attente (envoyés par le raccourci iPhone) ---------- */
 async function loadInbox() { try { await syncColl('inbox'); } catch (e) { console.warn(e); } }
-function inboxInfo(x) { const r = parseSMS(x.sms); const d = String(x.sms || '').match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/); return {...r, quand:d ? d[1].split('-').reverse().slice(0, 2).join('/') + ' ' + d[2] : '', compte:x.sim === 'prince' ? 'SIM Prince' : 'SIM Assistante'}; }
+function inboxInfo(x) { const r = parseSMS(x.sms); if (x.compteur) { r.meter = x.compteur; r.kwh = x.kwh || ''; } const d = String(x.sms || '').match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/); return {...r, quand:d ? d[1].split('-').reverse().slice(0, 2).join('/') + ' ' + d[2] : '', compte:x.sim === 'prince' ? 'SIM Prince' : 'SIM Assistante'}; }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') syncAll(true); });
 setInterval(() => { if (document.visibilityState === 'visible') syncAll(true); }, 60000);
 /* ---------- SMS MoMo reçu par le raccourci iPhone ---------- */
@@ -443,9 +444,8 @@ function captureSms() {
 function applyPendingSms() {
   const pend = tryJ(() => JSON.parse(SS.get('pf_sms') || 'null'), null); if (!pend) return false;
   SS.del('pf_sms');
-  const r = parseSMS(pend.sms);
-  const compte = pend.sim === 'prince' ? 'SIM Prince' : 'SIM Assistante';
-  F = r.sortie ? newForm('depense', {sms:pend.sms, auto:true, montant:String(r.amount + r.frais), compte, nom:r.name || '', motif:'Envoi MoMo' + (r.name ? ' à ' + r.name : '')}) : newForm('entree', {sms:pend.sms, auto:true, recu:r.amount ? String(r.amount) : '', client:'', tel:'', payeur:r.name || '', payeurTel:r.tel || '', compte});
+  const xx = {id:'', sim:pend.sim, sms:pend.sms}, ii = inboxInfo(xx);
+  F = mmPrefill(xx, ii, ii.sortie ? 'depense' : 'entree'); delete F.inboxId;
   S.view = 'saisir';
   return true;
 }
@@ -653,16 +653,14 @@ function aDeposer(rep) {
 }
 function vJour() {
   const j = curJ();
-  const ops = j ? S.ops.filter(o => o.journeeId === j.id).sort((a, b) => a.date < b.date ? 1 : -1) : [];
+  const ops = j ? S.ops.filter(o => o.journeeId === j.id && (admin() || !o.perso)).sort((a, b) => a.date < b.date ? 1 : -1) : [];
   const st = jourStats(ops);
-  const drafts = S.ops.filter(o => o.statut === 'brouillon' && (!j || o.journeeId !== j.id));
+  const drafts = S.ops.filter(o => o.statut === 'brouillon' && (!j || o.journeeId !== j.id) && (admin() || !o.perso));
   const deb = creances().filter(e => e.reste > 0);
   const caisse = soldes().Caisse;
   const dems = admin() ? S.ops.filter(o => o.statut === 'annul_dem') : [];
-  const inb = S.inbox.map(x => ({x, i:inboxInfo(x)}));
-  const inboxCard = inb.length ? `<div class="card" style="border-color:var(--red)"><h2>Mouvements MoMo à valider (${inb.length})</h2>${inb.map(({x, i}) => `<div class="row"><div style="flex:1"><div style="font-weight:600" class="${i.sortie ? 'neg' : ''}">${i.sortie ? 'Envoi · − ' : 'Reçu · '}${i.amount ? F_(i.amount) : 'montant à vérifier'}${i.frais ? ' <span class="note">(+ frais ' + fmt(i.frais) + ')</span>' : ''}</div><div class="s">${i.sortie ? 'Vers ' : 'De '}${esc(i.name || 'nom masqué')}${i.tel ? ' · ' + esc(i.tel) : ''} · ${esc(i.compte)}${i.quand ? ' · ' + esc(i.quand) : ''}</div>
-      ${UI.ign === x.id ? `<div class="btns" style="margin-top:6px"><span class="note" style="align-self:center">Abandonner : il ne comptera pas dans les chiffres.</span><button class="btn sm p" data-a="ignOk" data-id="${esc(x.id)}">Oui, abandonner</button><button class="btn sm g" data-a="ignNo">Retour</button></div>` : ''}</div>
-      <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">${i.sortie ? `<button class="btn sm d" data-a="inbOpen" data-k="depense" data-id="${esc(x.id)}">C'est une dépense</button><button class="btn sm g" data-a="inbOpen" data-k="transfert" data-id="${esc(x.id)}">Transfert interne</button>` : `<button class="btn sm d" data-a="inbOpen" data-k="entree" data-id="${esc(x.id)}">Compléter</button>`}${UI.ign !== x.id ? `<button class="btn sm g" data-a="ign" data-id="${esc(x.id)}">Abandonner</button>` : ''}</div></div>`).join('')}</div>` : '';
+  const inb = S.inbox.map(x => ({x, i:inboxInfo(x)})).filter(({x, i}) => mmVis(x, i)).sort((a, b) => mmDate(a.x) < mmDate(b.x) ? 1 : -1);
+  const inboxCard = (inb.length ? `<div class="card" style="border-color:var(--red)"><h2>Mouvements MoMo à valider (${inb.length})</h2>${inb.map(({x, i}) => mmRow(x, i)).join('')}</div>` : '') + simACard();
   const pj = S.progs.filter(p => p.date === today() && !p.annule).length;
   return `<h1 class="t">${j ? 'Journée du ' + dL(j.debut) : "Aujourd'hui"}</h1>
   <div class="stack">
@@ -735,7 +733,7 @@ function fEntree() {
   <label class="fld">Note (optionnel)<input id="note" value="${esc(F.note)}"></label>`;
 }
 function fDepense() {
-  return `${F.auto ? `<div class="info">Envoi MoMo reçu par SMS. Vérifie le motif et la réserve, puis valide. Si c'est vers un numéro du studio, reviens et choisis « Transfert interne ».</div>` : ''}<div class="grid2"><label class="fld">Motif<input id="motif" value="${esc(F.motif)}" placeholder="ex. Électricité, facture, transport…"></label>
+  return `${F.auto ? `<div class="info">Mouvement MoMo reçu par SMS. Écris le motif : à quoi a servi cet argent (obligatoire). Vérifie la réserve, puis valide.</div>` : ''}${F.perso ? `<div class="info">Dépense perso de Prince : visible par toi seul. Elle sort de ta SIM et de la réserve Personnel.</div>` : ''}<div class="grid2"><label class="fld">Motif<input id="motif" value="${esc(F.motif)}" placeholder="ex. Électricité, facture, transport…"></label>
   <label class="fld">Nom (qui a fait la dépense, ou pour qui)<input id="nom" value="${esc(F.nom || '')}" placeholder="ex. Studio, Monsieur Prince…"></label></div>
   <div class="grid2"><label class="fld">Montant<input id="montant" inputmode="numeric" value="${esc(F.montant)}"></label>
   <label class="fld">Payé depuis<select id="compte">${COMPTES.map(c => opt(c, c, F.compte)).join('')}</select></label></div>
@@ -863,14 +861,14 @@ function vVerif() {
     <p class="note">Une fois validée, l'opération est verrouillée et compte dans les réserves. Seul Prince peut l'annuler.</p></div>
   <div class="calc">${calcHTML(o)}</div></div>`;
 }
-async function saveOp(statut) {
-  if (statut === 'validee' && !($('#chk') || {}).checked) { toast('Coche « J\'ai vérifié » avant de valider.'); return; }
+async function saveOp(statut, direct) {
+  if (statut === 'validee' && !direct && !($('#chk') || {}).checked) { toast('Coche « J\'ai vérifié » avant de valider.'); return; }
   const o = F; const base = {type:o.type, note:o.note || ''};
   if (o.type === 'entree') Object.assign(base, {st:o.st, client:String(o.client).trim() || (o.st === 'simple' ? 'Entrée simple' : ''), tel:o.tel || '', wa:o.wa || '', payeur:o.payeur || '', payeurTel:o.payeurTel || '', prestation:prestaOf(o), prix:num(o.prix), ref:o.st === 'reste' ? (o.ref || '') : ''}, (o.st === 'prestation' || o.st === 'evenement') ? {rdvDate:o.rdvDate || '', rdvHeure:o.rdvHeure || ''} : {}, o.st === 'reprise' ? {} : {recu:num(o.recu), compte:o.compte, frais:o.compte !== 'Caisse' ? num(o.frais) : 0, fraisMode:o.fraisMode, photos:o.st === 'simple' ? 0 : num(o.photos), manuel:num(o.manuel), aff:o.aff});
-  else if (o.type === 'depense') Object.assign(base, {motif:String(o.motif).trim(), nom:String(o.nom || '').trim(), montant:num(o.montant), compte:o.compte, aff:o.aff}, o.aff === 'multi' ? {parts:partsOf(o)} : {});
+  else if (o.type === 'depense') Object.assign(base, {motif:String(o.motif).trim(), nom:String(o.nom || '').trim(), montant:num(o.montant), compte:o.compte, aff:o.aff}, o.aff === 'multi' ? {parts:partsOf(o)} : {}, o.perso ? {perso:true} : {});
   else Object.assign(base, {de:o.de, vers:o.vers, montant:num(o.montant), frais:num(o.frais)});
   try { await syncAll(); } catch (e) { console.warn(e); }
-  if (o.inboxId && !o.editingId) { const x = await DB.get('inbox', o.inboxId).catch(() => null); if (x && x.statut) { toast(`Ce dépôt MoMo a déjà été ${x.statut === 'ignore' ? 'abandonné' : 'saisi'} par ${x.parNom || x.par || 'quelqu\'un'}. Rien n'a été enregistré en double.`); S.inbox = S.inbox.filter(y => y.id !== o.inboxId); F = null; S.view = 'jour'; render(); return; } }
+  if (o.inboxId && !o.editingId) { const x = await DB.get('inbox', o.inboxId).catch(() => null); if (x && x.statut) { toast(`Ce mouvement MoMo a déjà été ${x.statut === 'ignore' ? 'abandonné' : 'saisi'} par ${x.parNom || x.par || 'quelqu\'un'}. Rien n'a été enregistré en double.`); S.inbox = S.inbox.filter(y => y.id !== o.inboxId); F = null; S.view = 'jour'; render(); return; } }
   if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || await codeSuivant();
   if (admin() && o.prestation === '__autre' && o.addListe && base.prestation && !S.prestations.some(p => norm(p.nom) === norm(base.prestation))) { try { const id = await DB.add('prestations', {nom:base.prestation}); S.prestations.push({id, nom:base.prestation}); await log('Prestation ajoutée', base.prestation); } catch (e) { console.warn(e); } }
   base.c = calc(base); base.statut = statut;
@@ -892,17 +890,35 @@ async function saveOp(statut) {
     if (!(statut === 'validee' && await openRecu(o.editingId || base.id))) { render(); scrollTo(0, 0); }
   } catch (e) { console.error(e); toast("Échec de l'enregistrement. Vérifie la connexion."); }
 }
+const COMPTEUR_STUDIO = '14349441254';
 function parseSMS(t) {
-  const s = String(t || '').replace(/[\u00a0\u202f]/g, ' ');
+  const s = String(t || '').replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
   const n2 = x => num(String(x).replace(/[.\s]/g, ''));
-  const m = s.match(/(?:Transfert|re[çc]u|d[ée]p[oô]t|retrait)\D{0,25}?(\d[\d .]*)\s*(?:F\s?CFA|FCFA|XOF|F)\b/i) || s.match(/(\d[\d .]*\d|\d)\s*(?:F\s?CFA|FCFA|XOF|F)\b/i);
-  const amount = m ? n2(m[1]) : 0;
-  const sortie = /Transfert\s+[\d .]+\s*F\s+[aà]\s/i.test(s) || /\b(envoy[ée]|retrait|paiement de)\b/i.test(s);
-  const nm = sortie ? (s.match(/\bF\s+[aà]\s+(.{2,60}?)\s*\(/i)) : (s.match(/\bde\s+(.{2,60}?)\s*\(/i) || s.match(/\bde\s+([A-ZÀ-Ÿa-zà-ÿ' .-]{2,40}?)\s*(?:\d|,|\.|$)/));
-  const tl = s.match(/\((\+?\d[\d ]{7,})\)/);
-  const fr = s.match(/Frais\s*:?\s*(\d[\d .]*)\s*F/i);
-  const name = nm && !/^X+$/i.test(nm[1].trim()) ? nm[1].trim() : '';
-  return {amount, name, tel:tl ? tl[1].trim() : '', sortie, frais:fr ? n2(fr[1]) : 0};
+  const r = {kind:'autre', amount:0, name:'', tel:'', frais:0, sortie:false, meter:'', kwh:''};
+  const fr = s.match(/Frais\s*:?\s*(\d[\d .]*?)\s*F/i); if (fr) r.frais = n2(fr[1]);
+  const tl = s.match(/\((\+?\d{8,15})/); if (tl) { const d = tl[1].replace(/\D/g, ''); r.tel = d.length === 13 && d.startsWith('229') ? '+' + d : tl[1]; }
+  const am = s.match(/^(?:Transfert|D[ée]p[oô]t re[çc]u|Retrait|Paiement)\s+(\d[\d .]*?)\s*F\b/i);
+  if (am) r.amount = n2(am[1]);
+  const upTo = '\\s*(?:\\(|\\d{4}-\\d{2}-\\d{2}|$)';
+  const nm = re => { const m = s.match(re); return m ? m[1].trim() : ''; };
+  if (/a [ée]chou[ée]/i.test(s)) r.kind = 'echec';
+  else if (/en attente de validation/i.test(s)) r.kind = 'attente';
+  else if (/^Compteur\s*:/i.test(s)) { r.kind = 'compteur'; r.meter = (s.match(/Compteur\s*:\s*(\d+)/i) || [])[1] || ''; r.kwh = (s.match(/Kwh\s*:\s*([\d.]+)/i) || [])[1] || ''; }
+  else if (/^Transfert\s+\d[\d .]*F\s+de\s/i.test(s) || /^D[ée]p[oô]t re[çc]u/i.test(s)) { r.kind = 'recu'; r.name = nm(new RegExp('\\bde\\s+(.+?)' + upTo, 'i')); }
+  else if (/^Transfert\s+\d[\d .]*F\s+[aà]\s/i.test(s)) { r.kind = 'envoi'; r.name = nm(new RegExp('F\\s+[aà]\\s+(.+?)' + upTo, 'i')); }
+  else if (/^Retrait\s/i.test(s)) { r.kind = 'retrait'; r.name = nm(new RegExp('\\bvia\\s+(.+?)' + upTo, 'i')); }
+  else if (/^Paiement\s/i.test(s)) {
+    r.name = nm(new RegExp('F\\s+[aà]\\s+(.+?)' + upTo, 'i'));
+    r.kind = /MTN BUNDLES/i.test(s) ? 'forfait' : /SBEE/i.test(s) ? 'sbee' : /Carte Virtuelle/i.test(s) ? 'carte' : 'paiement';
+  } else {
+    const m = s.match(/(\d[\d .]*\d|\d)\s*(?:F\s?CFA|FCFA|XOF|F)\b/i);
+    if (m) r.amount = n2(m[1]);
+    if (/re[çc]u|d[ée]p[oô]t/i.test(s) && r.amount && !/envoy|retrait|paiement/i.test(s)) { r.kind = 'recu'; r.name = nm(/\bde\s+(.{2,60}?)\s*(?:\(|\d|,|\.|$)/i); }
+    else if (/Solde/i.test(s) && r.amount) r.kind = 'inconnu';
+  }
+  if (/^X+$/i.test(r.name)) r.name = '';
+  r.sortie = !['recu', 'inconnu'].includes(r.kind);
+  return r;
 }
 
 /* ---------- Créances ---------- */
@@ -989,8 +1005,8 @@ function vBilan() {
 /* ---------- Mon espace (Prince) ---------- */
 function vEspace() {
   if (!admin()) return vJour();
-  const subs = [['reserves','Réserves et comptes'],['ops','Opérations'],['journal',"Journal d'activité"],['momo','MoMo abandonnés'],['equipe','Équipe et accès'],['travaux','Stats travaux'],['reglages','Réglages']];
-  const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, equipe:eEquipe, travaux:eTravaux, reglages:eReglages}[S.sub] || eReserves;
+  const subs = [['reserves','Réserves et comptes'],['ops','Opérations'],['journal',"Journal d'activité"],['perso','Mes dépenses perso'],['simA',"SIM de l'assistante"],['momo','MoMo abandonnés'],['equipe','Équipe et accès'],['travaux','Stats travaux'],['reglages','Réglages']];
+  const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, perso:ePerso, simA:eSimA, equipe:eEquipe, travaux:eTravaux, reglages:eReglages}[S.sub] || eReserves;
   return `<h1 class="t">Mon espace</h1><div class="sub">${subs.map(([k, l]) => `<button class="btn sm ${S.sub === k ? 'd' : 'g'}" data-a="sub" data-v="${k}">${l}</button>`).join('')}</div>${body()}`;
 }
 function eReserves() {
@@ -1012,8 +1028,8 @@ function eOps() {
   return `<div class="card">${L.map(o => opRow(o, true)).join('') || '<p class="note">Aucune opération.</p>'}</div>`;
 }
 function eMomo() {
-  const L = (S.inboxAll || []).filter(x => x.statut === 'ignore').sort((a, b) => (a.quand || '') < (b.quand || '') ? 1 : -1);
-  return `<div class="card">${L.map(x => { const i = inboxInfo(x); return `<div class="row"><div style="flex:1"><div style="font-weight:600">${i.sortie ? 'Envoi · − ' : 'Reçu · '}${F_(i.amount)}${i.frais ? ' <span class="note">(+ frais ' + fmt(i.frais) + ')</span>' : ''}</div><div class="s">${i.sortie ? 'Vers ' : 'De '}${esc(i.name || 'nom masqué')} · ${esc(i.compte)}${i.quand ? ' · SMS du ' + esc(i.quand) : ''}</div></div><div class="s" style="text-align:right">Abandonné par<br><b>${esc(x.parNom || x.par || '')}</b>${x.quand ? '<br>' + dL(x.quand) + ' ' + tL(x.quand) : ''}</div></div>`; }).join('') || '<p class="note">Aucun mouvement abandonné.</p>'}<p class="note">Ces mouvements ne comptent ni dans les réserves ni dans les calculs.</p></div>`;
+  const L = (S.inboxAll || []).filter(x => x.statut === 'ignore' && !x.lien).sort((a, b) => mmDate(a) < mmDate(b) ? 1 : -1).filter(x => admin() || x.sim !== 'prince');
+  return `<div class="card">${L.map(x => { const i = inboxInfo(x); return `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(mmLab(x, i)[0])} · ${i.sortie ? '− ' : ''}${F_(i.amount)}${i.frais ? ' <span class="note">(+ frais ' + fmt(i.frais) + ')</span>' : ''}</div><div class="s">${i.name ? esc(i.name) + ' · ' : ''}${esc(i.compte)}${i.quand ? ' · SMS du ' + esc(i.quand) : ''}</div>${x.auto ? `<div class="note">${esc(x.sms)}</div>` : ''}</div><div class="s" style="text-align:right">${x.auto ? 'Ignoré<br><b>automatiquement</b>' : `Abandonné par<br><b>${esc(x.parNom || x.par || '')}</b>`}${x.quand && !x.auto ? '<br>' + dL(x.quand) + ' ' + tL(x.quand) : ''}</div></div>`; }).join('') || '<p class="note">Aucun mouvement abandonné.</p>'}<p class="note">Ces mouvements ne comptent ni dans les réserves ni dans les calculs. Les paiements échoués et les messages sans argent sont ignorés automatiquement.</p></div>`;
 }
 function eJournal() {
   const L = [...S.journal].sort((a, b) => a.quand < b.quand ? 1 : -1).slice(0, 400);
@@ -1203,7 +1219,7 @@ function vProgrammes() {
   const tabs = staff() ? '' : `<div class="sub"><button class="btn sm g" data-a="ptab" data-v="mes">Mes travaux</button><button class="btn sm d" data-a="ptab" data-v="tous">Tous les programmes</button></div>`;
   return `<h1 class="t">Programmes</h1>${tabs}
   <div class="stack">${rappel}${prioSec}${suppSec}
-  ${staff() ? `<div class="btns"><button class="btn p" data-a="progNew">+ Nouveau programme</button><button class="btn wa" data-a="progPdf">PDF du ${day === today() ? 'jour' : esc(dLy(day))} → WhatsApp</button></div>` : ''}
+  ${staff() || canLiv() ? `<div class="btns">${staff() ? '<button class="btn p" data-a="progNew">+ Nouveau programme</button>' : ''}<button class="btn wa" data-a="progPdf">PDF du ${day === today() ? 'jour' : esc(dLy(day))} → WhatsApp</button></div>` : ''}
   <div class="kpis">${k(dayL.length, day === today() ? "Aujourd'hui" : esc(dLy(day)))}${k(open.filter(p => p.statut === 'post').length, 'En post-production')}${k(open.filter(p => p.statut === 'termine').length, 'À vérifier')}${k(open.filter(p => p.statut === 'valide').length, 'Prêts à livrer')}${k(open.filter(enRetard).length, 'En retard', true)}</div>
   ${strip}
   ${staff() ? sec('À compléter (créés depuis la saisie)', all.filter(p => p.aCompleter && p.statut !== 'livre'), 'neg') : ''}
@@ -1670,16 +1686,103 @@ const RA = {
   recuSave: () => { const r = UI.recuDoc; if (!r) return; const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); toast('Reçu téléchargé'); }
 };
 
+/* ---------- MoMo : tri, cartes, listes ---------- */
+const MM_CACHE = ['compteur', 'echec', 'attente', 'autre'];
+const mmDate = x => { const d = String(x.sms || '').match(/(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:?\d{0,2})/); return d ? d[1] + ' ' + d[2] : ''; };
+const mmVis = (x, i) => !MM_CACHE.includes(i.kind) && (admin() || x.sim !== 'prince' || i.kind === 'recu');
+const sbeeStudio = i => i.kind === 'sbee' && i.meter === COMPTEUR_STUDIO;
+function mmLab(x, i) {
+  const own = x.sim === 'prince';
+  return ({recu:['Reçu', 'De '], envoi:['Envoi', 'Vers '], retrait:['Retrait', 'Chez '], forfait:['Forfait MTN', ''], carte:['Recharge carte virtuelle', ''], paiement:['Paiement marchand', 'À '],
+    sbee:[sbeeStudio(i) ? 'Électricité du studio (SBEE)' : 'Paiement SBEE', ''], inconnu:['Mouvement inconnu', ''], compteur:['Code compteur SBEE', ''], echec:['Paiement échoué', ''], attente:['Débit en attente', ''], autre:['Message MoMo', '']}[i.kind] || ['Mouvement', '']).concat(own);
+}
+function mmAuto(x, i) {
+  if (i.kind === 'forfait') return x.sim === 'prince' ? 'Classé : ta dépense perso (forfait)' : "Classé : forfait de l'assistante (dépense du studio)";
+  if (sbeeStudio(i)) return `Compteur du studio ${i.meter}${i.kwh ? ' · ' + (Math.round(num(i.kwh) * 10) / 10) + ' kWh' : ''}`;
+  return '';
+}
+function mmRow(x, i) {
+  const [t, pre] = mmLab(x, i), auto = mmAuto(x, i), b = (k, l, c = 'g') => `<button class="btn sm ${c}" data-a="inbOpen" data-k="${k}" data-id="${esc(x.id)}">${l}</button>`;
+  const perso = admin() && x.sim === 'prince';
+  let btns = '';
+  if (i.kind === 'recu') btns = b('entree', 'Compléter', 'd');
+  else if (auto) btns = `<button class="btn sm d" data-a="inbVal" data-id="${esc(x.id)}">Valider</button>`;
+  else if (i.kind === 'inconnu') btns = b('entree', "C'est une entrée", 'd') + b('depense', "C'est une dépense", 'd') + (perso ? b('perso', 'Dépense perso') : '');
+  else btns = (i.kind === 'retrait' ? b('caisse', 'Mis dans la caisse', 'd') : '') + b('depense', 'Dépense du studio', i.kind === 'retrait' ? 'g' : 'd') + (perso ? b('perso', 'Dépense perso') : '') + (i.kind === 'envoi' ? b('transfert', 'Transfert interne') : '');
+  const sbeeWarn = i.kind === 'sbee' && !sbeeStudio(i) ? `<div class="note" style="color:var(--amb)">${i.meter ? 'Compteur ' + esc(i.meter) + " : ce n'est pas le compteur du studio. Écris le motif." : 'Code du compteur pas encore reçu. Écris le motif, ou attends le SMS du compteur.'}</div>` : '';
+  return `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600" class="${i.sortie ? 'neg' : ''}">${t} · ${i.sortie ? '− ' : ''}${i.amount ? F_(i.amount) : 'montant à vérifier'}${i.frais ? ' <span class="note">(+ frais ' + fmt(i.frais) + ')</span>' : ''}</div>
+    <div class="s">${pre && i.name ? pre + esc(i.name) + (i.tel && i.kind !== 'retrait' ? ' · ' + esc(i.tel) : '') + ' · ' : ''}${esc(i.compte)}${i.quand ? ' · ' + esc(i.quand) : ''}</div>
+    ${auto ? `<div class="note" style="color:var(--grn,#1b7f3b)">✓ ${esc(auto)}</div>` : ''}${sbeeWarn}
+    ${i.kind === 'inconnu' ? `<div class="note" style="white-space:pre-wrap;border-left:3px solid var(--line,#ccc);padding-left:8px;margin-top:4px">${esc(x.sms)}</div>` : ''}
+    ${UI.ign === x.id ? `<div class="btns" style="margin-top:6px"><span class="note" style="align-self:center">Abandonner : il ne comptera pas dans les chiffres.</span><button class="btn sm p" data-a="ignOk" data-id="${esc(x.id)}">Oui, abandonner</button><button class="btn sm g" data-a="ignNo">Retour</button></div>` : ''}</div>
+    <div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">${btns}${UI.ign !== x.id ? `<button class="btn sm g" data-a="ign" data-id="${esc(x.id)}">Abandonner</button>` : ''}</div></div>`;
+}
+const MM_DONE = new Set();
+async function autoTri() {
+  if (!staff()) return 0;
+  let ch = 0;
+  const all = S.inboxAll || [], pend = all.filter(x => !x.statut);
+  const put = async (x, p) => { MM_DONE.add(x.id); try { await DB.update('inbox', x.id, p); Object.assign(x, p); ch++; } catch (e) { console.warn(e); MM_DONE.delete(x.id); } };
+  for (const x of pend) {
+    if (MM_DONE.has(x.id)) continue;
+    const i = parseSMS(x.sms);
+    if (['echec', 'attente', 'autre'].includes(i.kind)) await put(x, {statut:'ignore', auto:true, nouveau:false, parNom:'Automatique', quand:nowISO()});
+    else if (i.kind === 'compteur') {
+      const sb = pend.filter(y => y.sim === x.sim && !y.statut && !y.compteur && parseSMS(y.sms).kind === 'sbee' && !MM_DONE.has(y.id)).sort((a, b) => mmDate(a) < mmDate(b) ? 1 : -1)[0];
+      if (sb) { await put(sb, {compteur:i.meter, kwh:i.kwh}); MM_DONE.delete(sb.id); await put(x, {statut:'ignore', auto:true, nouveau:false, parNom:'Automatique', lien:sb.id, quand:nowISO()}); }
+    }
+  }
+  if (ch) { S.inbox = all.filter(x => !x.statut); await cachePut('inbox', {docs:S.inboxAll, last:SYNC.last.inbox || 0}).catch(() => {}); }
+  return ch;
+}
+const LSJ = (k, d) => tryJ(() => JSON.parse(localStorage.getItem(k) || 'null'), null) || d;
+function simAList() { return (S.inboxAll || []).filter(x => x.sim === 'assistante' && !MM_CACHE.includes(parseSMS(x.sms).kind)).sort((a, b) => mmDate(a) < mmDate(b) ? 1 : -1); }
+function simACard() {
+  if (!admin()) return '';
+  const vu = new Set(LSJ('pf_simA_vu', [])), L = simAList().filter(x => !vu.has(x.id));
+  if (!L.length) return '';
+  return `<a href="#" class="card prow" data-a="simA" style="display:flex;justify-content:space-between;align-items:center;border-color:var(--amb)"><span><b>📱 SIM de l'assistante : ${L.length} nouveau${L.length > 1 ? 'x' : ''} mouvement${L.length > 1 ? 's' : ''}</b><br><span class="note">${L.slice(0, 3).map(x => { const i = inboxInfo(x); return esc(mmLab(x, i)[0]) + ' ' + (i.sortie ? '− ' : '') + fmt(i.amount) + ' F'; }).join(' · ')}${L.length > 3 ? ' …' : ''}</span></span><span style="font-size:22px">›</span></a>`;
+}
+function mmEtat(x) {
+  if (!x.statut) return '<span style="color:var(--amb)">À traiter</span>';
+  if (x.statut === 'ignore') return x.auto ? 'Ignoré automatiquement' : 'Abandonné par <b>' + esc(x.parNom || x.par || '') + '</b>';
+  const o = S.ops.find(y => y.id === x.opId);
+  const quoi = o ? (o.type === 'depense' ? 'Dépense : ' + esc(o.motif || '') : o.type === 'transfert' ? 'Transfert vers ' + esc(o.vers) : 'Entrée : ' + esc(o.client || '')) + (o.statut === 'annulee' ? ' (annulée)' : '') : 'Saisi';
+  return quoi + ' · par <b>' + esc(x.parNom || x.par || '') + '</b>';
+}
+function eSimA() {
+  const L = simAList();
+  return `<div class="card"><h2>Tous les mouvements de la SIM de l'assistante</h2>${L.map(x => { const i = inboxInfo(x); return `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600" class="${i.sortie ? 'neg' : ''}">${esc(mmLab(x, i)[0])} · ${i.sortie ? '− ' : ''}${F_(i.amount)}${i.frais ? ' <span class="note">(+ frais ' + fmt(i.frais) + ')</span>' : ''}</div><div class="s">${i.name ? esc(i.name) + ' · ' : ''}${i.quand ? 'SMS du ' + esc(i.quand) : ''}</div>${i.kind === 'inconnu' ? `<div class="note">${esc(x.sms)}</div>` : ''}</div><div class="s" style="text-align:right;max-width:48%">${mmEtat(x)}</div></div>`; }).join('') || '<p class="note">Aucun mouvement reçu de cette SIM pour le moment.</p>'}<p class="note">Chaque SMS MoMo reçu sur le téléphone de l'assistante arrive ici, avec ce qui en a été fait.</p></div>`;
+}
+function ePerso() {
+  const L = S.ops.filter(o => o.perso && o.statut === 'validee').sort((a, b) => a.date < b.date ? 1 : -1);
+  const m = today().slice(0, 7), tm = L.filter(o => o.date.slice(0, 7) === m).reduce((s, o) => s + num(o.montant), 0);
+  return `<div class="card"><h2>Mes dépenses perso</h2><div class="l tot"><span>Ce mois-ci</span><span class="n">${F_(tm)}</span></div>${L.map(o => opRow(o, true)).join('') || '<p class="note">Aucune dépense perso pour le moment.</p>'}<p class="note">Visibles par toi seul. Elles sortent de ta SIM et de la réserve Personnel, pour que le solde de ta SIM reste juste.</p></div>`;
+}
+function mmPrefill(x, i, k) {
+  const base = {sms:x.sms, auto:true, inboxId:x.id, compte:i.compte};
+  const lab = mmLab(x, i)[0] + (i.name ? ' — ' + i.name : '');
+  const note = lab + (i.frais ? ` · dont ${fmt(i.frais)} F de frais MoMo` : '') + (i.meter ? ` · compteur ${i.meter}` : '');
+  if (k === 'entree') return newForm('entree', {...base, recu:i.amount ? String(i.amount) : '', client:'', tel:'', payeur:i.name || '', payeurTel:i.tel || ''});
+  if (k === 'transfert') return newForm('transfert', {...base, de:i.compte, vers:i.compte === 'SIM Prince' ? 'SIM Assistante' : 'SIM Prince', montant:String(i.amount), frais:String(i.frais || ''), note:lab});
+  if (k === 'caisse') return newForm('transfert', {...base, de:i.compte, vers:'Caisse', montant:String(i.amount), frais:String(i.frais || ''), note:lab});
+  const d = newForm('depense', {...base, montant:String(i.amount + i.frais), nom:'', motif:'', note});
+  if (k === 'perso') Object.assign(d, {perso:true, aff:'personnel', nom:'Prince'});
+  if (k === 'auto') {
+    if (i.kind === 'forfait' && x.sim === 'prince') Object.assign(d, {perso:true, aff:'personnel', nom:'Prince', motif:'Forfait MTN (appels / internet)'});
+    else if (i.kind === 'forfait') Object.assign(d, {aff:'studio', nom:'Assistante', motif:"Forfait MTN de l'assistante"});
+    else Object.assign(d, {aff:'studio', nom:'Studio', motif:'Électricité du studio (SBEE)'});
+  }
+  return d;
+}
 /* ---------- actions ---------- */
 const A = {
-  inbOpen: t => { const x = S.inbox.find(y => y.id === t.dataset.id); if (!x) return; const i = inboxInfo(x); const k = t.dataset.k || 'entree';
-    if (k === 'depense') F = newForm('depense', {sms:x.sms, auto:true, inboxId:x.id, montant:String(i.amount + i.frais), compte:i.compte, nom:i.name || '', motif:'Envoi MoMo' + (i.name ? ' à ' + i.name : ''), note:i.frais ? `dont ${fmt(i.frais)} F de frais MoMo` : ''});
-    else if (k === 'transfert') F = newForm('transfert', {sms:x.sms, auto:true, inboxId:x.id, de:i.compte, vers:i.compte === 'SIM Prince' ? 'SIM Assistante' : 'SIM Prince', montant:String(i.amount), frais:String(i.frais || ''), note:'Envoi MoMo' + (i.name ? ' à ' + i.name : '')});
-    else F = newForm('entree', {sms:x.sms, auto:true, inboxId:x.id, recu:i.amount ? String(i.amount) : '', client:'', tel:'', payeur:i.name || '', payeurTel:i.tel || '', compte:i.compte});
-    S.view = 'saisir'; render(); scrollTo(0, 0); },
+  inbVal: async t => { const x = S.inbox.find(y => y.id === t.dataset.id); if (!x) return; const i = inboxInfo(x); if (!mmAuto(x, i)) return; F = mmPrefill(x, i, 'auto'); await saveOp('validee', true); },
+  simA: async () => { await syncAll(); try { localStorage.setItem('pf_simA_vu', JSON.stringify(simAList().map(x => x.id))); } catch (e) {} S.view = 'espace'; S.sub = 'simA'; render(); scrollTo(0, 0); },
+  inbOpen: t => { const x = S.inbox.find(y => y.id === t.dataset.id); if (!x) return; F = mmPrefill(x, inboxInfo(x), t.dataset.k || 'entree'); S.view = 'saisir'; render(); scrollTo(0, 0); },
   ign: t => { UI.ign = t.dataset.id; render(); },
   ignNo: () => { UI.ign = null; render(); },
-  ignOk: async t => { const x = S.inbox.find(y => y.id === t.dataset.id); const i = inboxInfo(x); const p = {statut:'ignore', nouveau:false, par:S.me.email, parNom:S.me.nom, quand:nowISO()}; await DB.update('inbox', x.id, p); Object.assign(x, p); S.inbox = S.inbox.filter(y => y.id !== x.id); await log('Mouvement MoMo abandonné', `${i.sortie ? 'Envoi' : 'Reçu'} ${fmt(i.amount)} F · ${i.compte}${i.name ? ' · ' + i.name : ''}`); UI.ign = null; toast('Abandonné : il ne compte pas dans les chiffres'); render(); },
+  ignOk: async t => { const x = S.inbox.find(y => y.id === t.dataset.id); const i = inboxInfo(x); const p = {statut:'ignore', nouveau:false, par:S.me.email, parNom:S.me.nom, quand:nowISO()}; await DB.update('inbox', x.id, p); Object.assign(x, p); S.inbox = S.inbox.filter(y => y.id !== x.id); await log('Mouvement MoMo abandonné', `${mmLab(x, i)[0]} ${fmt(i.amount)} F · ${i.compte}${i.name ? ' · ' + i.name : ''}`); UI.ign = null; toast('Abandonné : il ne compte pas dans les chiffres'); render(); },
   nav: async t => { if (['jour', 'cloture', 'creances', 'espace', 'programmes'].includes(t.dataset.v)) await syncAll(); S.view = t.dataset.v; if (S.view === 'saisir' && !F) F = newForm('entree'); UI.annul = null; render(); scrollTo(0, 0); },
   sub: t => { S.sub = t.dataset.v; render(); },
   new: t => { F = newForm(t.dataset.t, t.dataset.st ? {st:t.dataset.st} : {}); S.view = 'saisir'; render(); scrollTo(0, 0); },
