@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.14";
+const VERSION = "1.14.3";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -173,7 +173,7 @@ const DEF_PRESTA = ['Séance grossesse','Séance anniversaire','Séance couple',
 const COMPTES = ['SIM Prince','SIM Assistante','Caisse','Microfinance'];
 const RES = ['studio','dettes','materiel','personnel'];
 const BK = {prelev:'Prélèvements (abonnements…)', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel', frais:'Enveloppe frais de retrait', ecart:'Écarts de caisse à imputer'};
-const ST = {prestation:'Nouvelle prestation', reste:'Paiement de reste / après séance', evenement:'Événement', simple:'Entrée simple (pas un client)', reprise:"Créance d'avant l'appli (aucun argent reçu)"};
+const ST = {prestation:'Nouvelle prestation', reste:'Paiement de reste / après séance', evenement:'Événement', simple:'Entrée simple (pas un client)', reprise:"Créance d'avant l'appli (aucun argent reçu)", remise:'Grâce accordée (créance effacée)'};
 const AFF = {auto:'Automatique', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel'};
 
 /* ---------- état ---------- */
@@ -249,6 +249,7 @@ function calc(o) {
   const add = (k, v) => c.flux[k] = (c.flux[k] || 0) + v;
   if (o.type === 'entree') {
     if (o.st === 'reprise') { c.du = num(o.prix); return c; }
+    if (o.st === 'remise') { c.du = -num(o.prix); return c; }
     const recu = num(o.recu), frais = o.compte !== 'Caisse' ? num(o.frais) : 0;
     c.frais = frais;
     c.montant = (frais && o.fraisMode === 'inclus') ? recu - frais : recu;
@@ -625,13 +626,14 @@ async function keyIn(k) {
 /* ---------- Aujourd'hui ---------- */
 function opTitle(o) { return o.type === 'entree' ? o.client : o.type === 'depense' ? o.motif : o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.type === 'ajustement' ? 'Écart de caisse' : 'Imputation d\'écart'; }
 function opSub(o) {
-  if (o.type === 'entree') return [ST[o.st], o.prestation, o.code || (o.ref ? 'reçu ' + o.ref : ''), o.st === 'reprise' ? 'aucun argent reçu' : o.compte].filter(Boolean).join(' · ');
+  if (o.type === 'entree') return [ST[o.st], o.prestation, o.code || (o.ref ? 'reçu ' + o.ref : ''), o.st === 'reprise' || o.st === 'remise' ? 'aucun argent reçu' : o.compte, o.st === 'remise' ? o.note : ''].filter(Boolean).join(' · ');
   if (o.type === 'depense') return ['Dépense', o.nom, o.compte, AFFL(o)].filter(Boolean).join(' · ');
   if (o.type === 'transfert') return 'Transfert interne' + (num(o.frais) ? ` · frais ${fmt(o.frais)}` : '');
   if (o.type === 'ajustement') return o.motif || '';
   return `Vers ${AFF[o.aff]}`;
 }
 function opAmt(o) {
+  if (o.type === 'entree' && o.st === 'remise') return `<span class="n">${fmt(o.prix)}</span> <span class="note">offert</span>`;
   if (o.type === 'entree') return o.st === 'reprise' ? `<span class="n">${fmt(o.prix)}</span> <span class="note">dû</span>` : `<span class="n">${fmt(o.recu)}</span>`;
   if (o.type === 'depense') return `<span class="n neg">− ${fmt(o.montant)}</span>`;
   if (o.type === 'ajustement') return `<span class="n ${num(o.montant) < 0 ? 'neg' : ''}">${num(o.montant) > 0 ? '+' : ''}${fmt(o.montant)}</span>`;
@@ -653,7 +655,7 @@ function opRow(o, withDate) {
     <div style="text-align:right;display:flex;flex-direction:column;align-items:flex-end;gap:4px">${opAmt(o)}${tagOf(o)}
     ${o.statut === 'brouillon' ? `<button class="btn sm d" data-a="verif" data-id="${o.id}">Voir et valider</button>` : ''}
     ${recuOk(o) ? `<button class="btn sm g" data-a="recu" data-id="${o.id}">Reçu client</button>` : ''}
-    ${o.statut === 'validee' && !fixe ? `<button class="btn sm g" data-a="opDet" data-id="${o.id}">${UI.det === o.id ? 'Masquer' : 'Détail'}</button>` : ''}
+    ${o.statut === 'validee' && !fixe && o.st !== 'remise' ? `<button class="btn sm g" data-a="opDet" data-id="${o.id}">${UI.det === o.id ? 'Masquer' : 'Détail'}</button>` : ''}
     ${canAnn && UI.annul !== o.id ? `<button class="btn sm g" data-a="annul" data-id="${o.id}">Annuler</button>` : ''}
     ${canDem && UI.dem !== o.id ? `<button class="btn sm g" data-a="dem" data-id="${o.id}">Signaler une erreur</button>` : ''}</div></div>`;
 }
@@ -664,14 +666,19 @@ function jourStats(ops) {
     if (o.type === 'entree' && o.st !== 'reprise') { if (o.compte === 'Caisse') esp += num(o.recu); else momo += num(o.recu); if (o.st === 'reste') restes += num(o.recu); }
     if (o.type === 'depense') sorties += num(o.montant);
   }
-  return {momo, esp, sorties, restes, nb:v.length, rep:sumRep(v)};
+  const rep = sumRep(v); let ph = 0, nb = 0, man = 0;
+  for (const o of v) if (o.type === 'entree') { const c = cOf(o); ph += c.prelevPhotos; man += c.prelev - c.prelevPhotos; if (c.prelevPhotos) nb += num(o.photos); }
+  rep.prelevPh = ph; rep.prelevNb = nb; rep.prelevMan = man;
+  return {momo, esp, sorties, restes, nb:v.length, rep};
 }
 function aDeposer(rep) {
   return `<div class="card"><h2>Répartition du jour · à déposer</h2>
     ${RES.map(k => `<div class="l"><span>${BK[k]} · ${P().pct[k]} %</span><span class="n">${fmt(rep[k])}</span></div>`).join('')}
-    <div class="l"><span>Prélèvements (abonnements…)</span><span class="n">${fmt(rep.prelev)}</span></div>
+    <div class="l"><span>Prélèvement photos${rep.prelevNb ? ` · ${rep.prelevNb} photo${rep.prelevNb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F` : ''}</span><span class="n">${fmt(rep.prelevPh || 0)}</span></div>
+    <div class="l"><span>Prélèvement manuel</span><span class="n">${fmt(rep.prelevMan || 0)}</span></div>
+    ${rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) ? `<div class="l"><span>Payé avec l'enveloppe prélèvements</span><span class="n neg">${fmt(rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0))}</span></div>` : ''}
     <div class="l"><span>Enveloppe frais de retrait</span><span class="n">${fmt(rep.frais)}</span></div>
-    <div class="note" style="margin-top:6px">Calculé sur les opérations validées de la journée, dépenses déduites.</div></div>`;
+    <div class="note" style="margin-top:6px">Les deux prélèvements vont dans la même enveloppe (abonnements, internet…). Calculé sur les opérations validées de la journée, dépenses déduites.</div></div>`;
 }
 function vJour() {
   const j = curJ();
@@ -841,8 +848,9 @@ function calcHTML(o) {
   const repL = `${RES.map(k => `<div class="l"><span>${BK[k]}${o.aff === 'auto' ? ' · ' + pc[k] + ' %' : ''}</span><span class="n ${c.rep[k] < 0 ? 'neg' : ''}">${fmt(c.rep[k])}</span></div>`).join('')}`;
   if (o.type === 'entree') {
     if (o.st === 'reprise') return `<h2>Calcul</h2><div class="l"><span>Créance enregistrée</span><span class="n">${F_(c.du)}</span></div><p class="note">Aucun argent n'entre aujourd'hui : on note seulement ce que le client doit encore. Elle apparaîtra dans « Créances ».</p>`;
-    const avant = o.client ? resteDe(o.client) : 0;
-    const apres = Math.max(0, avant + c.du - c.paye);
+    const dejaCompte = o.statut === 'validee' && o.client;
+    const avant = o.client ? Math.max(0, resteDe(o.client) - (dejaCompte ? c.du - c.paye : 0)) : 0;
+    const apres = dejaCompte ? resteDe(o.client) : Math.max(0, avant + c.du - c.paye);
     const sumR = RES.reduce((s, k) => s + c.rep[k], 0) + (c.frais && o.fraisMode !== 'inclus' ? c.frais : 0);
     return `<h2>Calcul en direct</h2>
       <div class="l"><span>Montant reçu</span><span class="n">${fmt(o.recu)}</span></div>
@@ -976,7 +984,11 @@ function vCreances() {
   return `<h1 class="t">Ils nous doivent</h1>
   <div class="stack"><div class="card"><label class="fld">Chercher un client (nom ou numéro)<input id="cq" value="${esc(UI.cq || '')}" placeholder="ex. Floriane ou 0197…" autocomplete="off"></label><div id="cqR">${cqRes()}</div></div><div class="card"><div class="note">Total à recouvrer</div><div style="font-size:28px;font-weight:700" class="neg">${F_(tot)}</div><div class="note">${L.length} client${L.length > 1 ? 's' : ''} · services déjà réalisés ou réservés</div></div>
   <div class="btns"><button class="btn" data-a="new" data-t="entree" data-st="reprise">+ Créance d'avant l'appli</button></div>
-  <div class="card">${L.length ? L.map(e => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(e.nom)}</div><div class="s">${esc(e.prest || '')}${e.depuis ? ' · depuis le ' + dL(e.depuis) : ''}${e.tel ? ' · ' + esc(telAff(e.tel)) : ''}</div>${e.tels.size > 1 ? `<div class="s neg">⚠ ${e.tels.size} numéros différents sous ce nom : ce sont peut-être deux clients. Vérifie et corrige le nom depuis le reçu.</div>` : ''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="n neg">${fmt(e.reste)}</span><button class="btn sm d" data-a="encaisser" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}">Encaisser</button></div></div>`).join('') : '<p class="note">Personne ne doit d\'argent au studio.</p>'}</div>
+  <div class="card">${L.length ? L.map(e => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(e.nom)}</div><div class="s">${esc(e.prest || '')}${e.depuis ? ' · depuis le ' + dL(e.depuis) : ''}${e.tel ? ' · ' + esc(telAff(e.tel)) : ''}</div>${e.tels.size > 1 ? `<div class="s neg">⚠ ${e.tels.size} numéros différents sous ce nom : ce sont peut-être deux clients. Vérifie et corrige le nom depuis le reçu.</div>` : ''}</div><div style="display:flex;flex-direction:column;align-items:flex-end;gap:6px"><span class="n neg">${fmt(e.reste)}</span><button class="btn sm d" data-a="encaisser" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}">Encaisser</button>${admin() && UI.grace !== e.nom ? `<button class="btn sm g" data-a="graceOpen" data-n="${esc(e.nom)}">Faire grâce</button>` : ''}</div></div>
+    ${admin() && UI.grace === e.nom ? `<div class="stack" style="border:1px solid var(--line);border-radius:12px;padding:10px;margin:4px 0 10px;gap:8px"><b>Faire grâce à ${esc(e.nom)}</b>
+      <div class="grid2"><label class="fld">Montant offert (F)<input id="gr_m" inputmode="numeric" value="${e.reste}"></label><label class="fld">Raison<input id="gr_txt" placeholder="ex. geste commercial, client fidèle"></label></div>
+      <p class="note">Aucun argent n'entre : la créance baisse de ce montant, les réserves ne changent pas. C'est noté dans le journal, et tu peux l'annuler plus tard depuis la journée.</p>
+      <div class="btns"><button class="btn sm p" data-a="graceOk" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}" data-r="${e.reste}">Confirmer la grâce</button><button class="btn sm g" data-a="graceNo">Annuler</button></div></div>` : ''}`).join('') : '<p class="note">Personne ne doit d\'argent au studio.</p>'}</div>
   <p class="note">Un paiement de reste ne déclenche pas de prélèvement photos, sauf photos supplémentaires. Le prélèvement manuel reste possible.</p></div>`;
 }
 
@@ -1682,6 +1694,12 @@ const PA = {
   bonSave: () => { const r = UI.bonDoc; if (!r) return; const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); toast('Bon téléchargé'); },
   pfiAdd: () => { const f = readPF(); f.items = [...(f.items || []), {t:'', p:'', s:''}]; render(); },
   pfiDel: t => { const f = readPF(); f.items.splice(+t.dataset.i, 1); render(); },
+  graceOpen: t => { UI.grace = t.dataset.n; render(); },
+  graceNo: () => { UI.grace = null; render(); },
+  graceOk: async t => { if (!admin()) return; const nom = t.dataset.n, r = num(t.dataset.r), m = num($('#gr_m').value), txt = ($('#gr_txt').value || '').trim();
+    if (!m || m <= 0) { toast('Indique le montant offert.'); return; } if (m > r) { toast(`Le montant ne peut pas dépasser ce qu'elle doit (${fmt(r)} F).`); return; } if (!txt) { toast('Écris la raison de la grâce.'); return; }
+    const o = {id:uid(), type:'entree', st:'remise', client:nom, tel:t.dataset.tel || '', prix:m, recu:0, compte:'', note:'Grâce : ' + txt, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO()};
+    o.c = calc(o); await DB.add('ops', o); S.ops.push(o); UI.grace = null; await log('Grâce accordée', `${nom} · ${fmt(m)} F · ${txt}`); toast(`Grâce accordée : ${fmt(m)} F`); render(); },
   opDet: t => { UI.det = UI.det === t.dataset.id ? null : t.dataset.id; render(); },
   cliOpen: t => { UI.cli = t.dataset.n; S.view = 'client'; render(); scrollTo(0, 0); },
   ptab: t => { UI.ptab = t.dataset.v; render(); scrollTo(0, 0); },
@@ -1786,7 +1804,7 @@ function recuInfo(o) {
   const pick = k => fx[k] ?? (p[k] || o[k] || orig[k] || '');
   return {client:fx.client ?? (p.client || o.client || ''), tel:pick('tel'), wa:pick('wa'), prestation:fx.prestation ?? (p.prestation || o.prestation || orig.prestation || ''),
     nJours:joursOf(p).length, dateFin:(joursOf(p).slice(-1)[0] || {}).date || '', date:fx.date ?? (p.date || o.rdvDate || orig.rdvDate || ''), heure:fx.heure ?? (p.heure || o.rdvHeure || orig.rdvHeure || ''), lieu:fx.lieu ?? (p.lieu || ''),
-    nbPhotos:fx.nbPhotos ?? (p.nbPhotos || o.photos || ''), nbVideos:fx.nbVideos ?? (p.nbVideos || ''), payeur:o.payeur || '', payeurTel:o.payeurTel || '', prog:p.id ? p : null};
+    nbPhotos:fx.nbPhotos ?? (num(o.photosAff) || (o.st !== 'reste' && num(o.photos)) || p.nbPhotos || o.photos || ''), nbVideos:fx.nbVideos ?? (p.nbVideos || ''), payeur:o.payeur || '', payeurTel:o.payeurTel || '', prog:p.id ? p : null};
 }
 function recuManque(o, i) {
   const m = [];
@@ -1801,21 +1819,22 @@ function dossierOf(o) {
   const k = ckey(o.client), p = recuProg(o);
   const orig = (p && p.opId && S.ops.find(x => x.id === p.opId)) || (o.st === 'reste' ? recuOrig(o) : o) || o;
   const start = orig.date || o.date;
-  const H = S.ops.filter(x => x.type === 'entree' && x.client && ckey(x.client) === k && !['simple', 'reprise'].includes(x.st) && (x.statut === 'validee' || x.id === o.id) && x.date >= start && x.date <= o.date);
+  const H = S.ops.filter(x => x.type === 'entree' && x.client && ckey(x.client) === k && !['simple', 'reprise', 'remise'].includes(x.st) && (x.statut === 'validee' || x.id === o.id) && x.date >= start && x.date <= o.date);
+  const G = S.ops.filter(x => x.type === 'entree' && x.st === 'remise' && x.statut === 'validee' && x.client && ckey(x.client) === k && x.date >= start);
   if (!H.some(x => x.id === o.id)) H.push(o);
   H.sort((a, b) => a.date < b.date ? -1 : 1);
-  return {p, orig, H};
+  return {p, orig, H, grace:G.reduce((a, x) => a + num(x.prix), 0)};
 }
 function recuData(o, fin) {
-  const c = cOf(o), i = recuInfo(o), {p, orig, H} = dossierOf(o);
-  const du = H.reduce((a, x) => a + cOf(x).du, 0), paye = H.reduce((a, x) => a + cOf(x).paye, 0), reste = Math.max(0, du - paye);
+  const c = cOf(o), i = recuInfo(o), {p, orig, H, grace} = dossierOf(o);
+  const du = H.reduce((a, x) => a + cOf(x).du, 0), paye = H.reduce((a, x) => a + cOf(x).paye, 0), reste = Math.max(0, du - paye - grace);
   const suppPlus = H.reduce((a, x) => a + SP(x).n, 0), suppSum = H.reduce((a, x) => a + SP(x).tot, 0);
   const isEvent = (p && p.type === 'evenement') || orig.st === 'evenement' || o.st === 'evenement';
   const items = ((p && p.items) || []).filter(it => String(it.t || '').trim());
   const JJ = p ? joursOf(p) : [];
   const hist = H.map(x => ({date:x.date, m:cOf(x).paye, cur:x.id === o.id, sp:SP(x), id:x.id})).filter(h => h.m > 0 || h.cur);
   return {...i, no:recuNo(o), emis:new Date(fin ? Date.now() : o.date).toLocaleDateString('fr-FR'), code:o.code || o.ref || (orig && orig.code) || '',
-    prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, aPrix:du > 0, suppPlus, suppSum, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
+    prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, grace, aPrix:du > 0, suppPlus, suppSum, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
     label:o.st === 'reste' ? 'Paiement reçu' : reste > 0 ? 'Avance reçue' : 'Montant payé'};
 }
 async function drawDoc(d, fin) {
@@ -1877,6 +1896,7 @@ async function drawDoc(d, fin) {
       if (h.sp.on) { sub('dont photos supplémentaires : ' + (h.sp.mode === 'global' ? `${h.sp.n} photos, prix fixé` : `${h.sp.n} × ${fmt(h.sp.pu)} F`) + ' = ' + fmt(h.sp.tot) + ' F'); if (h.sp.mode !== 'global' && h.sp.pn > h.sp.pu) sub(`Prix réduit : ${fmt(h.sp.pu)} F au lieu de ${fmt(h.sp.pn)} F par photo`); if (h.m - h.sp.tot > 0) sub('dont reste de la séance : ' + fmt(h.m - h.sp.tot) + ' F'); }
     });
     if (n > 1) { hr(); line('Total payé', F_(d.paye), true); }
+    if (d.grace) line('Geste du studio (offert)', F_(d.grace), true);
     if (!fin) line('Mode de paiement', d.mode, true);
   }
   const box = (t1, t2, bg, col) => { y += 36; const bh = 86; g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(pad, y, W - 2 * pad, bh, 16) : g.rect(pad, y, W - 2 * pad, bh); g.fill(); g.fillStyle = col === '#b0102a' ? '#111' : col; g.font = `700 32px ${FF}`; g.fillText(t1, pad + 26, y + 55); g.textAlign = 'right'; g.fillStyle = col; g.font = `700 40px ${FF}`; g.fillText(t2, W - pad - 26, y + 58); g.textAlign = 'left'; y += bh; };
@@ -1994,7 +2014,7 @@ async function rvProg() {
   let p = recuProg(o);
   if (!p && o.st !== 'reste') { await autoProg({...o, rdvDate:n.date, rdvHeure:n.heure}, o.id); p = recuProg(o); }
   if (p) { const JJ = joursOf(p); if (p.jours && p.jours.length) n.jours = [{...JJ[0], date:n.date, debut:n.heure}, ...JJ.slice(1)]; const q = {...n, aCompleter:!n.date, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Corrigé depuis le reçu · ' + txt}]}; await DB.update('progs', p.id, q); Object.assign(p, q); }
-  if (o.st !== 'reste') { const q = {rdvDate:n.date, rdvHeure:n.heure, prestation:n.prestation}; await DB.update('ops', o.id, q); Object.assign(o, q); }
+  if (o.st !== 'reste') { const q = {rdvDate:n.date, rdvHeure:n.heure, prestation:n.prestation}; if (n.nbPhotos) q.photosAff = n.nbPhotos; await DB.update('ops', o.id, q); Object.assign(o, q); }
   await addCorr(o, txt); await log('Correction du programme', `${recuNo(o)} · ${o.client} · ${txt}`);
   UI.rv.edit = null; UI.recuDoc = null; toast('Programme corrigé'); render();
 }
