@@ -273,7 +273,7 @@ function calc(o) {
     const m = num(o.montant), f = num(o.frais); c.montant = m; c.frais = f;
     add(o.de, -(m + f)); add(o.vers, m); c.rep.frais = -f;
   } else if (o.type === 'ajustement') {
-    const m = num(o.montant); add('Caisse', m); c.rep.ecart = m;
+    const m = num(o.montant); add(o.compte || 'Caisse', m); c.rep.ecart = m;
   } else if (o.type === 'imputation') {
     const m = num(o.montant); c.rep.ecart = -m; c.rep[o.aff] += m;
   }
@@ -624,7 +624,7 @@ async function keyIn(k) {
 }
 
 /* ---------- Aujourd'hui ---------- */
-function opTitle(o) { return o.type === 'entree' ? o.client : o.type === 'depense' ? o.motif : o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.type === 'ajustement' ? 'Écart de caisse' : 'Imputation d\'écart'; }
+function opTitle(o) { return o.type === 'entree' ? o.client : o.type === 'depense' ? o.motif : o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.type === 'ajustement' ? ((o.compte || 'Caisse') === 'Caisse' ? 'Écart de caisse' : 'Écart · ' + o.compte) : 'Imputation d\'écart'; }
 function opSub(o) {
   if (o.type === 'entree') return [ST[o.st], o.prestation, o.code || (o.ref ? 'reçu ' + o.ref : ''), o.st === 'reprise' || o.st === 'remise' ? 'aucun argent reçu' : o.compte, o.st === 'remise' ? o.note : ''].filter(Boolean).join(' · ');
   if (o.type === 'depense') return ['Dépense', o.nom, o.compte, AFFL(o)].filter(Boolean).join(' · ');
@@ -1020,50 +1020,96 @@ function vCloture() {
   <div class="stack"><a href="#" class="note" data-a="nav" data-v="jour">‹ Retour à l'accueil</a><div class="card"><div class="note">Journée de travail ouverte le ${dL(j.debut)} à ${tL(j.debut)}. Elle reste ouverte jusqu'à la clôture, même après minuit. Sans clôture, elle se ferme seule à 5 h et Prince est prévenu.</div></div>
   ${drafts.length ? `<div class="warn">${drafts.length} opération${drafts.length > 1 ? 's' : ''} en brouillon. Il faut les valider avant de clôturer.</div><div class="card">${drafts.map(o => opRow(o)).join('')}</div>` : ''}
   <div class="cols"><div class="card stack">
-    <h2>1 · Caisse espèces</h2>
-    <div class="l"><span>Attendu dans la caisse</span><span class="n" id="attendu">${F_(sd.Caisse)}</span></div>
-    <label class="fld">Compté réellement dans la caisse<input id="c_compte" inputmode="numeric" value="${esc(UI.cCompte || '')}"></label>
-    <div id="c_ecart"></div>
-    <label class="fld" id="c_motifw">Explication de l'écart (obligatoire)<input id="c_motif" value="${esc(UI.cMotif || '')}"></label>
-    <h2 style="margin-top:6px">2 · Mobile Money (optionnel)</h2>
-    ${['SIM Prince','SIM Assistante'].map((s, i) => `<label class="fld">${s} · solde réel affiché par le téléphone <span class="note">(attendu ${fmt(sd[s])})</span><input id="c_sim${i}" inputmode="numeric" value="${esc((UI.cSim || [])[i] || '')}"></label>`).join('')}
+    <div class="note">Compte ce que tu as vraiment. L'appli compare avec ce qu'elle attendait : la différence, ce sont les dépenses (forfaits, transport…) ou les entrées qui n'ont pas été notées. Un seul clic suffit pour dire ce que c'est.</div>
+    ${PT_ACC.map((acc, i) => `<h2 style="margin-top:6px">${i + 1} · ${acc === 'Caisse' ? 'Caisse espèces' : acc}${acc === 'Caisse' ? '' : ' <span class="note">(optionnel)</span>'}</h2>
+    <div class="l"><span>Attendu</span><span class="n">${F_(sd[acc])}</span></div>
+    <label class="fld">${acc === 'Caisse' ? 'Compté réellement dans la caisse' : 'Solde réel affiché par le téléphone'}<input id="c_v${i}" inputmode="numeric" value="${esc((UI.cv || {})[acc] || '')}"></label>
+    <div id="c_e${i}"></div>`).join('')}
     <button class="btn p" data-a="cloturer" ${drafts.length ? 'disabled' : ''}>Clôturer la journée</button>
   </div>
   <div class="stack">${aDeposer(jourStats(S.ops.filter(o => o.journeeId === j.id)).rep)}</div></div>
   ${hist}</div>`;
 }
+const PT_ACC = ['Caisse','SIM Prince','SIM Assistante'];
+const PT_CAT = ['Forfait / internet','Transport','Nourriture','Achat studio','Perso','Autre'];
+const PT_CAT_IN = ['Paiement client','Argent remis','Autre'];
+const PT_DEP = 'Solde de départ';
+function ptPremier(acc) {
+  if (S.ops.some(o => o.type === 'ajustement' && (o.compte || 'Caisse') === acc && o.statut !== 'annulee')) return false;
+  return !S.journees.some(x => x.statut === 'cloturee' && (acc === 'Caisse' ? x.compte !== undefined && x.compte !== null : x.sims && x.sims[acc]));
+}
+function ptLire() {
+  const sd = soldes(), R = [];
+  PT_ACC.forEach((acc, i) => {
+    const el = $('#c_v' + i); const v = el ? el.value : ((UI.cv || {})[acc] || '');
+    if (v === '' || v == null) { R.push({acc, i, vide:true}); return; }
+    const reel = num(v), attendu = sd[acc], ecart = reel - attendu, premier = ptPremier(acc);
+    const cat = premier ? PT_DEP : ((UI.cl || {})[acc] || ''), txt = String(((UI.cm || {})[acc]) || '').trim();
+    R.push({acc, i, reel, attendu, ecart, premier, cat, txt});
+  });
+  return R;
+}
+const ptMotif = x => x.premier ? PT_DEP : [(x.cat || 'Non précisé'), x.txt].filter(Boolean).join(' · ');
 function refreshCloture() {
-  const e = $('#c_ecart'); if (!e) return;
-  const v = $('#c_compte').value; const ec = num(v) - soldes().Caisse;
-  e.innerHTML = v === '' ? '' : ec === 0 ? '<div class="info">Écart : 0 F ✓ La caisse tombe juste.</div>' : `<div class="warn">Écart : ${ec > 0 ? '+' : ''}${fmt(ec)} F. Si une dépense a été oubliée, enregistre-la d'abord. Sinon, explique l'écart : il sera noté et Prince sera prévenu.</div>`;
-  $('#c_motifw').hidden = v === '' || ec === 0;
+  if (!$('#c_v0')) return;
+  for (const x of ptLire()) {
+    const e = $('#c_e' + x.i); if (!e) continue;
+    if (x.vide) { e.innerHTML = ''; continue; }
+    if (!x.ecart) { e.innerHTML = '<div class="info">Écart : 0 F ✓ Ça tombe juste.</div>'; continue; }
+    if (x.premier) { e.innerHTML = `<div class="info">Premier pointage de ce compte : l'écart de ${x.ecart > 0 ? '+' : ''}${fmt(x.ecart)} F sera enregistrés comme solde de départ. Ensuite, l'appli suivra ce compte au franc près.</div>`; continue; }
+    const dep = x.ecart < 0, cats = dep ? PT_CAT : PT_CAT_IN;
+    e.innerHTML = `<div class="warn">${dep ? 'Il manque' : 'Il y a en plus'} ${fmt(Math.abs(x.ecart))} F. ${dep ? "C'est parti dans quoi ?" : "D'où vient cet argent ?"}${x.acc === 'Caisse' ? ' <b>(obligatoire)</b>' : ''}</div>
+      <div class="btns" style="margin-top:8px">${cats.map(c => `<button type="button" class="btn sm ${x.cat === c ? 'd' : 'g'}" data-a="ptCat" data-acc="${esc(x.acc)}" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+      <input id="c_m${x.i}" placeholder="Précision (facultatif)${x.cat === 'Autre' ? ' — obligatoire pour « Autre »' : ''}" value="${esc(x.txt)}" style="margin-top:8px;width:100%">`;
+  }
 }
 async function doCloture() {
   const j = curJ(); if (!j) return;
   if (S.ops.some(o => o.journeeId === j.id && o.statut === 'brouillon')) { toast('Valide d\'abord les brouillons.'); return; }
-  const v = $('#c_compte').value; if (v === '') { toast('Indique le montant compté dans la caisse.'); return; }
-  const compte = num(v), attendu = soldes().Caisse, ecart = compte - attendu, motif = $('#c_motif').value.trim();
-  if (ecart !== 0 && !motif) { toast("Explique l'écart avant de clôturer."); return; }
-  const sd = soldes(), sims = {};
-  ['SIM Prince','SIM Assistante'].forEach((s, i) => { const x = $('#c_sim' + i).value; if (x !== '') sims[s] = {reel:num(x), attendu:sd[s], ecart:num(x) - sd[s]}; });
+  const L = ptLire(), ca = L[0];
+  if (ca.vide) { toast('Indique le montant compté dans la caisse.'); return; }
+  for (const x of L) {
+    if (x.vide || !x.ecart || x.premier) continue;
+    if (x.acc === 'Caisse' && !x.cat && !x.txt) { toast("Caisse : dis en un clic d'où vient l'écart."); return; }
+    if (x.cat === 'Autre' && !x.txt) { toast(`${x.acc} : précise ce que veut dire « Autre ».`); return; }
+  }
+  const sims = {};
   try {
-    if (ecart !== 0) {
-      const a = {id:uid(), type:'ajustement', compte:'Caisse', montant:ecart, motif:(ecart < 0 ? 'Manquant : ' : 'Excédent : ') + motif, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:j.id, par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO()};
+    for (const x of L) {
+      if (x.vide) continue;
+      if (x.acc !== 'Caisse') sims[x.acc] = {reel:x.reel, attendu:x.attendu, ecart:x.ecart, cat:x.ecart ? (x.premier ? PT_DEP : (x.cat || 'Non précisé')) : '', note:x.txt};
+      if (!x.ecart) continue;
+      const lib = x.premier ? '' : (x.ecart < 0 ? 'Dépense non notée : ' : 'Entrée non notée : ');
+      const a = {id:uid(), type:'ajustement', compte:x.acc, montant:x.ecart, cat:x.premier ? PT_DEP : (x.cat || 'Non précisé'), sens:x.ecart < 0 ? 'sortie' : 'entree', motif:lib + ptMotif(x), statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:j.id, par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO()};
       a.c = calc(a); await DB.add('ops', a); S.ops.push(a);
     }
-    const p = {statut:'cloturee', fin:nowISO(), clotureePar:S.me.nom, compte, attendu, ecart, motif, sims};
+    const p = {statut:'cloturee', fin:nowISO(), clotureePar:S.me.nom, compte:ca.reel, attendu:ca.attendu, ecart:ca.ecart, motif:ca.ecart ? ptMotif(ca) : '', sims};
     await DB.update('journees', j.id, p); Object.assign(j, p);
-    await log('Clôture', `Journée du ${dL(j.debut)} · caisse : ${fmt(compte)} F · écart : ${fmt(ecart)} F${motif ? ' · motif : ' + motif : ''}`);
-    UI.cCompte = ''; UI.cMotif = ''; UI.cSim = [];
+    await log('Clôture', `Journée du ${dL(j.debut)} · caisse : ${fmt(ca.reel)} F · écart : ${fmt(ca.ecart)} F${p.motif ? ' · ' + p.motif : ''}${Object.entries(sims).map(([k, v]) => ` · ${k} : ${fmt(v.reel)} F (écart ${fmt(v.ecart)}${v.cat ? ', ' + v.cat : ''})`).join('')}`);
+    UI.cv = {}; UI.cl = {}; UI.cm = {};
     S.view = 'bilan'; UI.bilan = j.id; render(); scrollTo(0, 0);
   } catch (e) { console.error(e); toast('Échec de la clôture. Vérifie la connexion.'); }
+}
+function ptMois(ym) {
+  const A = valid().filter(o => o.type === 'ajustement' && String(o.date || '').slice(0, 7) === ym && o.cat !== PT_DEP);
+  const dep = {}, ent = {}; let tD = 0, tE = 0;
+  for (const o of A) { const m = num(o.montant), k = o.cat || ((o.compte || 'Caisse') === 'Caisse' ? 'Écart caisse (ancien)' : 'Non précisé'); if (m < 0) { dep[k] = (dep[k] || 0) - m; tD -= m; } else { ent[k] = (ent[k] || 0) + m; tE += m; } }
+  return {dep, ent, tD, tE, n:A.length};
+}
+function ptCard() {
+  const d = new Date(), ym = d.toISOString().slice(0, 7), dp = new Date(d.getFullYear(), d.getMonth() - 1, 15), ymp = `${dp.getFullYear()}-${String(dp.getMonth() + 1).padStart(2, '0')}`;
+  const blk = (lab, x) => `<div style="margin-bottom:10px"><div style="font-weight:700;margin-bottom:4px">${lab}</div>
+    ${x.n ? `<div class="l"><span>Dépenses non notées</span><span class="n neg">− ${fmt(x.tD)}</span></div>${Object.entries(x.dep).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="l note" style="margin-left:12px"><span>${esc(k)}</span><span>${fmt(v)}</span></div>`).join('')}
+    ${x.tE ? `<div class="l"><span>Entrées non notées</span><span class="n">+ ${fmt(x.tE)}</span></div>${Object.entries(x.ent).map(([k, v]) => `<div class="l note" style="margin-left:12px"><span>${esc(k)}</span><span>${fmt(v)}</span></div>`).join('')}` : ''}` : '<p class="note">Aucun écart enregistré.</p>'}</div>`;
+  return `<div class="card"><h2>Argent hors appli (pointages du soir)</h2>${blk('Ce mois-ci', ptMois(ym))}${blk('Mois dernier', ptMois(ymp))}
+    <p class="note">Ce sont les écarts entre ce que tu as compté le soir (caisse, SIM) et ce que l'appli attendait : forfaits, transport, petites dépenses jamais saisies. Ils restent dans « Écarts à imputer » tant que tu ne les imputes pas sur une réserve.</p></div>`;
 }
 function bilanText(j) {
   const st = jourStats(S.ops.filter(o => o.journeeId === j.id));
   const L = [`*BILAN DU JOUR · PrinceA Studio*`, `Journée du ${dL(j.debut)}`, `Ouverte ${tL(j.debut)} · clôturée ${j.auto ? 'automatiquement à 5 h' : dL(j.fin) + ' ' + tL(j.fin)}`, ``,
     `Entrées : ${F_(st.momo + st.esp)}`, `· MoMo (2 SIM) : ${F_(st.momo)}`, `· Espèces : ${F_(st.esp)}`, `Sorties : ${F_(st.sorties)}`, `Restes encaissés : ${F_(st.restes)}`];
   if (!j.auto) { L.push(`Caisse comptée : ${F_(j.compte)} (attendu ${F_(j.attendu)})`); L.push(`Écart : ${num(j.ecart) ? fmt(j.ecart) + ' F · ' + j.motif : '0 F ✓'}`); }
-  for (const s in (j.sims || {})) L.push(`${s} : ${F_(j.sims[s].reel)}${j.sims[s].ecart ? ' (écart ' + fmt(j.sims[s].ecart) + ')' : ' ✓'}`);
+  for (const s in (j.sims || {})) L.push(`${s} : ${F_(j.sims[s].reel)}${j.sims[s].ecart ? ' (écart ' + fmt(j.sims[s].ecart) + (j.sims[s].cat ? ' · ' + j.sims[s].cat : '') + ')' : ' ✓'}`);
   L.push(`Opérations validées : ${st.nb}`, ``, `Clôturé par : ${j.clotureePar}`);
   return L.join('\n');
 }
@@ -1095,10 +1141,10 @@ function eReserves() {
       return `<div class="note" style="margin:-2px 0 8px 12px;line-height:1.6">dont prélèvement photos : <b>${fmt(ph)}</b> (${nb} photo${nb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F)<br>dont prélèvement manuel : <b>${fmt(man)}</b> (${nm} paiement${nm > 1 ? 's' : ''})${dep ? `<br>moins les dépenses payées avec cette enveloppe : <b>${fmt(-dep)}</b>` : ''}</div>`; })()}
     <div class="l"><span>Enveloppe frais de retrait</span><span class="n ${r.frais < 0 ? 'neg' : ''}">${fmt(r.frais)}</span></div>
     <div class="note" style="margin:-2px 0 8px 12px">Frais de retrait mis de côté sur les paiements MoMo des clients, moins les frais déjà payés par le studio.</div>
-    <div class="l"><span>Écarts de caisse à imputer</span><span class="n ${r.ecart < 0 ? 'neg' : ''}">${fmt(r.ecart)}</span></div>
+    <div class="l"><span>Écarts (caisse et SIM) à imputer</span><span class="n ${r.ecart < 0 ? 'neg' : ''}">${fmt(r.ecart)}</span></div>
     ${r.ecart ? `<div class="btns" style="margin-top:8px"><select id="impAff" style="flex:1">${RES.map(k => opt(k, 'Imputer sur ' + BK[k], 'studio')).join('')}</select><button class="btn sm d" data-a="imputer">Imputer ${fmt(r.ecart)} F</button></div>` : ''}
     <p class="note">Une enveloppe frais négative veut dire que le studio a payé plus de frais qu'il n'en a reçu des clients.</p></div>
-  <div class="card"><h2>Où est l'argent</h2>${COMPTES.map(k => `<div class="l"><span>${k}</span><span class="n ${sd[k] < 0 ? 'neg' : ''}">${F_(sd[k])}</span></div>`).join('')}
+  ${ptCard()}<div class="card"><h2>Où est l'argent</h2>${COMPTES.map(k => `<div class="l"><span>${k}</span><span class="n ${sd[k] < 0 ? 'neg' : ''}">${F_(sd[k])}</span></div>`).join('')}
     <div class="l tot"><span>Total</span><span class="n">${F_(COMPTES.reduce((s, k) => s + sd[k], 0))}</span></div>
     <p class="note">Soldes calculés depuis le début de l'appli. Pour démarrer juste, enregistre au début un transfert ou une créance pour l'argent déjà présent.</p></div></div></div>`;
 }
@@ -2164,6 +2210,7 @@ const A = {
   encaisser: t => { F = newForm('entree', {st:'reste', client:t.dataset.n, tel:t.dataset.tel || ''}); S.view = 'saisir'; render(); scrollTo(0, 0); },
   sms: () => { readForm(); const r = parseSMS(F.sms); if (!r.amount) { toast('Montant non trouvé dans le SMS. Saisis-le à la main.'); return; } F.recu = String(r.amount); F.payeur = r.name || ''; F.payeurTel = r.tel || ''; F.touched.frais = false; render(); toast('SMS lu : ' + fmt(r.amount) + ' F. Vérifie les champs.'); },
   cloturer: () => doCloture(),
+  ptCat: t => { UI.cl = UI.cl || {}; const k = t.dataset.acc; UI.cl[k] = UI.cl[k] === t.dataset.v ? '' : t.dataset.v; refreshCloture(); },
   bilan: t => { UI.bilan = t.dataset.id; S.view = 'bilan'; render(); scrollTo(0, 0); },
   copy: async () => { const j = S.journees.find(x => x.id === UI.bilan); try { await navigator.clipboard.writeText(bilanText(j)); toast('Texte copié'); } catch { toast('Copie impossible ici : sélectionne le texte à la main.'); } },
   imputer: async () => { const r = sumRep(valid()); const aff = $('#impAff').value; const o = {id:uid(), type:'imputation', montant:r.ecart, aff, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO(), note:'Imputation des écarts de caisse'}; o.c = calc(o); await DB.add('ops', o); S.ops.push(o); await log('Écart imputé', `${fmt(r.ecart)} F sur ${BK[aff]}`); toast('Écart imputé'); render(); },
@@ -2187,7 +2234,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t) return;
   e.preventDefault(); const f = A[t.dataset.a]; if (f) Promise.resolve(f(t)).catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); });
 });
-document.addEventListener('input', e => { if (e.target.id === 'cq') { UI.cq = e.target.value; const r = $('#cqR'); if (r) r.innerHTML = cqRes(); } if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); } if (e.target.id === 'c_compte' || e.target.id === 'c_motif' || String(e.target.id).startsWith('c_sim')) { UI.cCompte = ($('#c_compte') || {}).value; UI.cMotif = ($('#c_motif') || {}).value; UI.cSim = [0, 1].map(i => ($('#c_sim' + i) || {}).value); refreshCloture(); } });
+document.addEventListener('input', e => { if (e.target.id === 'cq') { UI.cq = e.target.value; const r = $('#cqR'); if (r) r.innerHTML = cqRes(); } if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); } if (/^c_v\d$/.test(e.target.id)) { UI.cv = UI.cv || {}; UI.cv[PT_ACC[+e.target.id.slice(3)]] = e.target.value; refreshCloture(); const f = $('#' + e.target.id); if (f) f.focus(); } if (/^c_m\d$/.test(e.target.id)) { UI.cm = UI.cm || {}; UI.cm[PT_ACC[+e.target.id.slice(3)]] = e.target.value; } });
 document.addEventListener('change', e => {
   if (e.target.dataset && e.target.dataset.who) { const w = $('#' + e.target.dataset.who + 'W'); if (w) w.hidden = e.target.value !== '__autre'; }
   if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); }
