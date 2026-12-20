@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.14.3";
+const VERSION = "1.14.5";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -866,9 +866,13 @@ function calcHTML(o) {
       ${o.st === 'reste' ? `<div class="note">Reste avant ce paiement : ${F_(avant)}</div>` : ''}
       <p class="note">Arrondi au ${fmt(P().arrondi)} le plus proche pour Dettes, Matériel et Personnel ; le Studio prend le reste.</p>`;
   }
-  if (o.type === 'depense') return `<h2>Effet de la dépense</h2><div class="l"><span>${esc(o.compte)}</span><span class="n neg">− ${fmt(o.montant)}</span></div><div style="margin-top:8px">${repL}</div>`;
+  if (o.type === 'depense') return `<h2>Effet de la dépense</h2><div class="l"><span>${esc(o.compte)}</span><span class="n neg">− ${fmt(o.montant)}</span></div><div style="margin-top:8px">${repL}</div>${soldesAA(o)}`;
   const ff = num(o.frais);
-  return `<h2>Effet du transfert</h2><div class="l"><span>${esc(o.de)}</span><span class="n neg">− ${fmt(num(o.montant) + ff)}</span></div><div class="l"><span>${esc(o.vers)}</span><span class="n">+ ${fmt(o.montant)}</span></div>${ff ? `<div class="l"><span>Frais pris dans l'enveloppe frais de retrait</span><span class="n">${fmt(ff)}</span></div>` : ''}<p class="note">Les entrées et les statistiques ne bougent pas.</p>`;
+  return `<h2>Effet du transfert</h2><div class="l"><span>${esc(o.de)}</span><span class="n neg">− ${fmt(num(o.montant) + ff)}</span></div><div class="l"><span>${esc(o.vers)}</span><span class="n">+ ${fmt(o.montant)}</span></div>${ff ? `<div class="l"><span>Frais pris dans l'enveloppe frais de retrait</span><span class="n">${fmt(ff)}</span></div>` : ''}<p class="note">Les entrées et les statistiques ne bougent pas.</p>${soldesAA(o)}`;
+}
+function soldesAA(o) {
+  const deja = o.statut === 'validee' && S.ops.some(x => x.id === o.id), av = soldes(valid().filter(x => x.id !== o.id && x.id !== o.editingId)), fl = calc(o).flux;
+  return `<div style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px"><b>Où est l'argent ${deja ? 'avant → après' : 'maintenant → après'}</b>${COMPTES.map(k => { const d = fl[k] || 0, a = av[k] || 0; return `<div class="l" style="${d ? 'font-weight:700' : 'opacity:.7'}"><span>${k}</span><span class="n">${fmt(a)} → <span class="${d < 0 ? 'neg' : ''}">${fmt(a + d)}</span></span></div>`; }).join('')}</div>`;
 }
 function checkForm() {
   const o = F;
@@ -891,6 +895,7 @@ function checkForm() {
     }
   } else {
     if (o.de === o.vers) return 'Choisis deux comptes différents.';
+    if (o.de === 'Microfinance') { const dispo = soldes(valid().filter(x => x.id !== o.editingId))['Microfinance'] || 0; if (num(o.montant) + num(o.frais) > dispo) return `Il n'y a que ${fmt(dispo)} F à la microfinance d'après l'appli : le retrait ne peut pas dépasser ce montant.`; }
     if (num(o.montant) <= 0) return 'Indique le montant.';
   }
   return '';
@@ -1146,6 +1151,9 @@ function eReserves() {
     <p class="note">Une enveloppe frais négative veut dire que le studio a payé plus de frais qu'il n'en a reçu des clients.</p></div>
   ${ptCard()}<div class="card"><h2>Où est l'argent</h2>${COMPTES.map(k => `<div class="l"><span>${k}</span><span class="n ${sd[k] < 0 ? 'neg' : ''}">${F_(sd[k])}</span></div>`).join('')}
     <div class="l tot"><span>Total</span><span class="n">${F_(COMPTES.reduce((s, k) => s + sd[k], 0))}</span></div>
+    ${(() => { const tot = COMPTES.reduce((s, k) => s + sd[k], 0), sec = sd['Microfinance'] || 0, avec = tot - sec, pc = tot > 0 ? Math.round(Math.max(0, sec) * 100 / tot) : 0;
+      return `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:12px"><div class="l"><span>✓ Déjà sécurisé à la microfinance</span><span class="n" style="color:#1f7a3f">${F_(sec)}</span></div><div class="l"><span>Encore avec nous (caisse + SIM)</span><span class="n">${F_(avec)}</span></div>
+      <div style="height:8px;background:var(--line);border-radius:6px;margin-top:6px;overflow:hidden"><div style="height:100%;width:${pc}%;background:#1f7a3f"></div></div><p class="note" style="margin-top:6px">${pc} % de l'argent est sécurisé. Pour déposer : Saisir › Transfert, de la Caisse ou de la SIM vers Microfinance.</p></div>`; })()}
     <p class="note">Soldes calculés depuis le début de l'appli. Pour démarrer juste, enregistre au début un transfert ou une créance pour l'argent déjà présent.</p></div></div></div>`;
 }
 function eOps() {
