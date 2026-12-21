@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.14.6** (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.15.0** (mise en ligne le 21/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -91,7 +91,7 @@ raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes d
 réclamations, tirer pour actualiser · 1.14.2 détail du reste corrigé · 1.14.3 grâce + pointage du soir
 (autre conversation) · 1.14.4/1.14.5 microfinance (effet sur tous les comptes, argent sécurisé) ·
 1.14.6 réservation sans avance, sauvegarde Excel, remise à zéro (règles Firebase mises à jour).
-1.15.0 audit complet (branche de travail, mise en ligne après accord de Prince) : anti double appui, réglages qui gardent
+1.15.0 audit complet (en ligne depuis le 21/12/2026) : anti double appui, réglages qui gardent
 `resetAt` (+ vérification toutes les 5 min), prélèvements jamais plus grands que l'argent reçu : la saisie est **bloquée**
 (`prelevTrop`), rien n'est reporté tout seul — règle de Prince : pas de prélèvement à la réservation sans avance ni sur une
 petite avance (cases à 0) ; au paiement après la séance l'équipe indique elle-même les « Photos à prélever sur ce paiement »
@@ -112,6 +112,9 @@ Le solde de départ du 1er pointage reste dans « Écarts à imputer » (choix d
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
+- Tester la 1.15.0 sur une vraie journée (paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
+  Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
+- Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
 - Raccourci MoMo iPhone : mis de côté pour l'instant par Prince ; Canal Box (SMS à ajouter quand Prince envoie
   une capture).
 - Idées reportées : galerie client privée (photos débloquées après paiement), passage à Firebase Hosting.
