@@ -250,7 +250,7 @@ function repartir(net, aff) {
   return r;
 }
 function calc(o) {
-  const c = {v:2, montant:0, frais:0, prelevPhotos:0, prelevReport:0, prelevManque:0, fraisRemb:0, prelev:0, net:0, rep:{prelev:0, studio:0, dettes:0, materiel:0, personnel:0, frais:0, ecart:0}, flux:{}, du:0, paye:0};
+  const c = {v:2, montant:0, frais:0, prelevPhotos:0, fraisRemb:0, prelev:0, net:0, rep:{prelev:0, studio:0, dettes:0, materiel:0, personnel:0, frais:0, ecart:0}, flux:{}, du:0, paye:0};
   const add = (k, v) => c.flux[k] = (c.flux[k] || 0) + v;
   if (o.type === 'entree') {
     if (o.st === 'reprise') { c.du = num(o.prix); return c; }
@@ -259,17 +259,14 @@ function calc(o) {
     const recu = sa ? 0 : num(o.recu), frais = sa || o.compte === 'Caisse' ? 0 : num(o.frais);
     c.frais = frais;
     c.montant = (frais && o.fraisMode === 'inclus') ? recu - frais : recu;
-    // Prélèvements : jamais plus que l'argent reçu. Ce qui n'a pas pu être prélevé (réservation sans avance,
-    // avance trop petite) est reporté sur le paiement suivant du client (champ prelevReport, calculé à la saisie).
+    // Prélèvements : c'est l'équipe qui indique les photos à prélever et le prélèvement manuel sur chaque paiement
+    // (rien n'est reporté tout seul). La saisie est bloquée s'ils dépassent l'argent reçu ; ce plafond n'est qu'une sécurité.
     const ph = o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto);
-    if (sa) c.prelevManque = ph;
-    else {
+    if (!sa) {
       let cap = Math.max(0, c.montant);
       const take = v => { const t = Math.min(Math.max(0, num(v)), cap); cap -= t; return t; };
       c.prelevPhotos = take(ph);
-      c.prelevReport = take(o.prelevReport);
-      c.prelev = c.prelevPhotos + c.prelevReport + take(o.manuel);
-      c.prelevManque = ph - c.prelevPhotos;
+      c.prelev = c.prelevPhotos + take(o.manuel);
       // Frais MoMo avancés par le Studio (mode « ajouter au reste dû ») : remboursés au Studio en entier.
       c.fraisRemb = take(o.fraisRemb);
     }
@@ -302,21 +299,31 @@ function calc(o) {
   return c;
 }
 const cOf = o => o.c || calc(o);
-// Ce que le client doit encore à nos enveloppes : prélèvement photos pas encore fait, frais MoMo avancés par le Studio.
+// Frais MoMo avancés par le Studio (mode « ajouter au reste dû ») et pas encore rendus : repris sur le paiement suivant.
 function enAttente(client, exceptId) {
-  const k = ckey(client || ''); let pr = 0, fr = 0; if (!String(client || '').trim()) return {pr, fr};
+  const k = ckey(client || ''); let fr = 0; if (!String(client || '').trim()) return {fr};
   for (const o of valid()) {
     if (o.type !== 'entree' || o.id === exceptId || !o.client || ckey(o.client) !== k) continue;
     const c = cOf(o);
-    pr += (c.prelevManque != null ? num(c.prelevManque) : (o.sansAvance ? num(o.photos) * num(P().parPhoto) : 0)) - num(c.prelevReport);
     if (c.v === 2) fr += (o.fraisMode === 'reste' ? num(c.frais) : 0) - num(c.fraisRemb);
   }
-  return {pr:Math.max(0, pr), fr:Math.max(0, fr)};
+  return {fr:Math.max(0, fr)};
 }
 function setReports(o) {
   const non = o.type !== 'entree' || ['simple', 'reprise', 'remise'].includes(o.st) || (o.sansAvance && ['prestation', 'evenement'].includes(o.st));
-  const a = non ? {pr:0, fr:0} : enAttente(o.client, o.editingId);
-  o.prelevReport = a.pr; o.fraisRemb = a.fr; return o;
+  o.fraisRemb = non ? 0 : enAttente(o.client, o.editingId).fr; return o;
+}
+// Photos du dossier pas encore prélevées : nombre noté par l'équipe après la séance (sinon prévu), moins ce qui a déjà été prélevé.
+function photosRestantes(p, exceptId) {
+  if (!p) return null; const n = num(p.photosSel) || num(p.nbPhotos); if (!n) return null; const pu = num(P().parPhoto) || 1;
+  let deja = 0; for (const o of valid()) if (o.type === 'entree' && o.id !== exceptId && (o.progId === p.id || o.id === p.opId)) deja += Math.round(cOf(o).prelevPhotos / pu);
+  return {n, deja, reste:Math.max(0, n - deja), par:(p.livPar || '')};
+}
+// Prélèvements demandés face à l'argent reçu (pour bloquer la saisie au lieu de réduire en cachette).
+function prelevTrop(o) {
+  if (o.type !== 'entree' || ['reprise', 'remise'].includes(o.st) || (o.sansAvance && ['prestation', 'evenement'].includes(o.st))) return null;
+  const c = calc(o), dem = (o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto)) + num(o.manuel);
+  return dem > Math.max(0, c.montant) ? {dem, recu:Math.max(0, c.montant)} : null;
 }
 const SP = o => {
   if (o.sp_on !== undefined) { const on = !!o.sp_on, mode = o.sp_mode || 'unit', n = num(o.sp_n), pu = num(o.sp_pu), pn = num(o.sp_pn); return {on, n, mode, pu, pn, tot:on ? (mode === 'global' ? num(o.sp_tot) : n * pu) : 0}; }
@@ -748,18 +755,17 @@ function jourStats(ops) {
     if (o.type === 'entree' && o.st !== 'reprise') { if (o.compte === 'Caisse') esp += num(o.recu); else momo += num(o.recu); if (o.st === 'reste') restes += num(o.recu); }
     if (o.type === 'depense') sorties += num(o.montant);
   }
-  const rep = sumRep(v); let ph = 0, nb = 0, man = 0, rp = 0;
-  for (const o of v) if (o.type === 'entree') { const c = cOf(o); ph += c.prelevPhotos; rp += num(c.prelevReport); man += c.prelev - c.prelevPhotos - num(c.prelevReport); if (c.prelevPhotos) nb += num(o.photos); }
-  rep.prelevPh = ph; rep.prelevNb = nb; rep.prelevMan = man; rep.prelevRep = rp;
+  const rep = sumRep(v); let ph = 0, nb = 0, man = 0;
+  for (const o of v) if (o.type === 'entree') { const c = cOf(o); ph += c.prelevPhotos; man += c.prelev - c.prelevPhotos; if (c.prelevPhotos) nb += num(o.photos); }
+  rep.prelevPh = ph; rep.prelevNb = nb; rep.prelevMan = man;
   return {momo, esp, sorties, restes, nb:v.length, rep};
 }
 function aDeposer(rep) {
   return `<div class="card"><h2>Répartition du jour · à déposer</h2>
     ${RES.map(k => `<div class="l"><span>${BK[k]} · ${P().pct[k]} %</span><span class="n">${fmt(rep[k])}</span></div>`).join('')}
     <div class="l"><span>Prélèvement photos${rep.prelevNb ? ` · ${rep.prelevNb} photo${rep.prelevNb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F` : ''}</span><span class="n">${fmt(rep.prelevPh || 0)}</span></div>
-    ${rep.prelevRep ? `<div class="l"><span>Prélèvement reporté (paiement précédent)</span><span class="n">${fmt(rep.prelevRep)}</span></div>` : ''}
     <div class="l"><span>Prélèvement manuel</span><span class="n">${fmt(rep.prelevMan || 0)}</span></div>
-    ${rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) - (rep.prelevRep || 0) ? `<div class="l"><span>Payé avec l'enveloppe prélèvements</span><span class="n neg">${fmt(rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) - (rep.prelevRep || 0))}</span></div>` : ''}
+    ${rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) ? `<div class="l"><span>Payé avec l'enveloppe prélèvements</span><span class="n neg">${fmt(rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0))}</span></div>` : ''}
     <div class="l"><span>Enveloppe frais de retrait</span><span class="n">${fmt(rep.frais)}</span></div>
     <div class="note" style="margin-top:6px">Les deux prélèvements vont dans la même enveloppe (abonnements, internet…). Calculé sur les opérations validées de la journée, dépenses déduites.</div></div>`;
 }
@@ -840,7 +846,7 @@ function fEntree() {
     <label class="fld" data-show="prestation evenement reprise"><span id="lprix">Montant de la séance (prix convenu)</span><input id="prix" inputmode="numeric" value="${esc(F.prix)}"></label>
     <label class="fld" data-av data-show="prestation reste evenement simple">Montant reçu<input id="recu" inputmode="numeric" value="${esc(F.recu)}"></label></div>
   <label data-show="prestation evenement" style="display:flex;gap:8px;align-items:center;font-size:15px;margin:2px 0"><input type="checkbox" id="sansAvance" ${F.sansAvance ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> Réservation sans avance (le client n'a encore rien payé)</label>
-  <p class="note" id="saNote" ${F.sansAvance ? '' : 'hidden'}>Rien n'entre dans la caisse ni sur les SIM. Le programme est créé pour l'équipe et le client apparaît dans Créances pour le montant convenu. Le prélèvement photos se fera au premier paiement.</p>
+  <p class="note" id="saNote" ${F.sansAvance ? '' : 'hidden'}>Rien n'entre dans la caisse ni sur les SIM. Le programme est créé pour l'équipe et le client apparaît dans Créances pour le montant convenu. Aucun prélèvement maintenant : il se fera sur le paiement après la séance.</p>
   <div class="grid2" data-av data-show="prestation reste evenement simple">
     <label class="fld">Reçu sur<select id="compte">${['SIM Prince','SIM Assistante','Caisse'].map(c => opt(c, c === 'Caisse' ? 'Caisse (espèces)' : c, F.compte)).join('')}</select></label>
     <label class="fld" data-momo>Frais de retrait MoMo<input id="frais" inputmode="numeric" value="${esc(F.frais)}"></label></div>
@@ -848,6 +854,7 @@ function fEntree() {
   <div class="grid2" data-show="prestation reste evenement simple">
     <label class="fld" data-show="prestation reste evenement"><span id="lphotos">Nombre de photos</span><input id="photos" inputmode="numeric" value="${esc(F.photos)}"></label>
     <label class="fld" data-av>Prélèvement manuel<input id="manuel" inputmode="numeric" value="${esc(F.manuel)}"></label></div>
+  <div id="phInfo" data-show="reste" class="note"></div>
   <div id="dupW"></div>
   <div data-show="reste" class="stack" style="gap:8px;border:1px dashed var(--edge);border-radius:12px;padding:10px">
     <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="sp_on" ${F.sp_on ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> Il y a des photos supplémentaires</label>
@@ -884,7 +891,7 @@ function readForm(e) {
   const f = $('#form'); if (!f) return;
   for (const el of f.querySelectorAll('input[id],select[id],textarea[id]')) F[el.id] = el.type === 'checkbox' ? el.checked : el.value;
   for (const el of f.querySelectorAll('input[type=radio]:checked')) F[el.name] = el.value;
-  if (e && e.target) { const k = e.target.id || e.target.name; if (['manuel','frais','fraisMode'].includes(k)) F.touched[k] = true;
+  if (e && e.target) { const k = e.target.id || e.target.name; if (['manuel','frais','fraisMode','photos'].includes(k)) F.touched[k] = true;
     if (k.startsWith('pt_')) F.touched.parts = true; if (k.startsWith('m_') || k === 'montant' || k === 'aff') F.touched.parts = false;
     if (k === 'code') { const x = findCode(F.code); if (x) { F.client = x.client; F.tel = x.tel || F.tel; F.prestation = x.prestation || ''; F.prestaAutre = ''; F.ref = x.code; for (const id of ['client','tel']) { const el = $('#' + id); if (el) el.value = F[id]; } const ps = $('#prestation'); if (ps) { ps.value = S.prestations.some(p => p.nom === F.prestation) ? F.prestation : (F.prestation ? '__autre' : ''); F.prestaAutre = ps.value === '__autre' ? F.prestation : ''; const pa = $('#prestaAutre'); if (pa) pa.value = F.prestaAutre; if (ps.value === '__autre') F.prestation = '__autre'; } } else F.ref = ''; }
     if (k === 'client') F.ref = (findCode(F.code) && ckey(findCode(F.code).client) === ckey(F.client)) ? F.ref : ''; }
@@ -911,13 +918,23 @@ function refreshForm() {
     if (sa) for (const el of f.querySelectorAll('[data-av]')) el.hidden = true;
     const san = $('#saNote'); if (san) san.hidden = !sa;
     const spw = $('#spW'); if (spw) { spw.hidden = !F.sp_on; const m = F.sp_mode || 'unit'; $('#spU').hidden = m !== 'unit'; $('#spG').hidden = m !== 'global';
-      const x = SP(F); if (F.sp_on && x.n && String(F.photos) !== String(x.n)) { F.photos = String(x.n); const ph = $('#photos'); if (ph && document.activeElement !== ph) ph.value = F.photos; }
+      const x = SP(F);
       const r0 = F.st === 'reste' ? resteDe(F.client) : 0; $('#spInfo').innerHTML = F.sp_on ? `Photos en plus : <b>${F_(x.tot)}</b> · reste de la séance : ${F_(r0)} · <b>à payer en tout : ${F_(x.tot + r0)}</b>` : ''; }
+    const pi = $('#phInfo'); if (pi) { let t = '';
+      if (F.st === 'reste') {
+        const pr = F.progId ? S.progs.find(q => q.id === F.progId) : progActif(F.client, true), r = photosRestantes(pr, F.editingId), x = SP(F), sup = x.on ? x.n : 0;
+        if (r) { const base = Math.max(r.reste, r.n === num(pr.nbPhotos) ? r.reste + sup : r.reste), prop = String(base || '');
+          if (!F.touched.photos && F.photos !== prop) { F.photos = prop; const ph = $('#photos'); if (ph && document.activeElement !== ph) ph.value = F.photos; if (!F.touched.manuel) { F.manuel = num(F.photos) > 0 ? String(P().manuelDefaut) : ''; const m = $('#manuel'); if (m && document.activeElement !== m) m.value = F.manuel; } }
+          t = `${num(pr.photosSel) ? `Photos notées après la séance${r.par ? ' par ' + esc(r.par) : ''} : <b>${r.n}</b>` : `Photos prévues : <b>${r.n}</b>`}${sup && r.n === num(pr.nbPhotos) ? ` + ${sup} en plus` : ''} · déjà prélevées : ${r.deja} → proposé : <b>${base}</b>. Vérifie et corrige si besoin.`; }
+        else { if (!F.touched.photos && x.on && x.n && F.photos !== String(x.n)) { F.photos = String(x.n); const ph = $('#photos'); if (ph && document.activeElement !== ph) ph.value = F.photos; }
+          const sa = F.client ? valid().filter(o => o.type === 'entree' && o.sansAvance && num(o.photos) && ckey(o.client || '') === ckey(F.client)) : []; if (sa.length) t = `Réservé sans avance, ${sa.reduce((a, o) => a + num(o.photos), 0)} photos prévues : pense au prélèvement.`; }
+      }
+      pi.innerHTML = t; pi.hidden = !t; }
     const dw = $('#dupW'); if (dw) { const pa = F.st === 'prestation' && !F.editingId ? progActif(F.client) : null;
       dw.innerHTML = pa ? `<div class="warn"><b>${esc(pa.client)} a déjà un programme :</b> ${esc(pa.prestation || PT[pa.type] || '')} du ${esc(dLy(pa.date)).replace(/\.$/, '')}. Si c'est le reste ou des photos en plus, ce n'est pas une nouvelle prestation.<div class="btns" style="margin-top:6px"><button class="btn sm d" data-a="stApres" data-id="${esc(pa.id)}">C'est un paiement de ce programme</button></div></div>` : ''; }
     $('#lprix').textContent = F.st === 'reprise' ? 'Montant encore dû par le client' : F.st === 'evenement' ? 'Montant convenu (si connu)' : 'Montant de la séance (prix convenu)';
     $('#lclient').textContent = F.st === 'simple' ? 'Provenance (qui envoie ? optionnel)' : 'Client';
-    $('#lphotos').textContent = F.st === 'reste' ? 'Photos supplémentaires' : 'Nombre de photos';
+    $('#lphotos').textContent = F.st === 'reste' ? 'Photos à prélever sur ce paiement' : 'Nombre de photos';
     const aw = $('#autreW'); if (aw) aw.hidden = F.prestation !== '__autre';
     const ci = $('#codeInfo');
     if (ci) { const x = findCode(F.code); ci.innerHTML = !F.code ? '' : x ? `<span class="ok">Trouvé : ${esc(x.client)} · ${esc(x.prestation || '')} · reste ${F_(resteDe(x.client))}</span>` : '<span class="neg">Code inconnu. Vérifie-le ou choisis le nom du client.</span>'; }
@@ -949,13 +966,10 @@ function calcHTML(o) {
       <div class="l"><span>Montant reçu</span><span class="n">${fmt(o.recu)}</span></div>
       ${c.frais && o.fraisMode === 'inclus' ? `<div class="l"><span>− Frais de retrait (mis de côté)</span><span class="n">${fmt(c.frais)}</span></div><div class="l"><span>Base de calcul</span><span class="n">${fmt(c.montant)}</span></div>` : ''}
       <div class="l"><span>− Prélèvement photos (${num(o.photos)} × ${fmt(P().parPhoto)})</span><span class="n">${fmt(c.prelevPhotos)}</span></div>
-      ${c.prelevReport ? `<div class="l"><span>− Prélèvement reporté (pas fait sur un paiement précédent)</span><span class="n">${fmt(c.prelevReport)}</span></div>` : ''}
-      <div class="l"><span>− Prélèvement manuel</span><span class="n">${fmt(c.prelev - c.prelevPhotos - c.prelevReport)}</span></div>
-      ${(() => { const sa = !!o.sansAvance && ['prestation', 'evenement'].includes(o.st); const reste = sa ? c.prelevManque : c.prelevManque + Math.max(0, num(o.prelevReport) - c.prelevReport); const manM = sa ? 0 : Math.max(0, num(o.manuel) - (c.prelev - c.prelevPhotos - c.prelevReport));
-        return (reste ? `<div class="info" style="margin:6px 0;background:var(--ambbg);color:var(--amb)">${sa ? 'Rien n\'est reçu aujourd\'hui' : 'Le montant reçu ne suffit pas pour tout prélever'} : ${F_(reste)} de prélèvement photos seront pris sur le prochain paiement de ce client.</div>` : '') + (manM ? `<div class="note">Prélèvement manuel réduit de ${F_(manM)} : il ne peut pas dépasser l'argent reçu.</div>` : ''); })()}
+      <div class="l"><span>− Prélèvement manuel</span><span class="n">${fmt(c.prelev - c.prelevPhotos)}</span></div>
+      ${(() => { if (o.sansAvance && ['prestation', 'evenement'].includes(o.st)) return `<div class="info" style="margin:6px 0">Rien n'est reçu aujourd'hui : aucun prélèvement. Il se fera sur le paiement après la séance.</div>`; const t = prelevTrop(o); return t ? `<div class="warn" style="margin:6px 0">Les prélèvements (${F_(t.dem)}) dépassent l'argent reçu (${F_(t.recu)}). ${o.st === 'reste' ? 'Baisse les photos à prélever ou le prélèvement manuel : le reste se fera au prochain paiement.' : 'Mets 0 photo et 0 de prélèvement manuel : ils se feront au paiement après la séance.'}</div>` : ''; })()}
       ${c.fraisRemb ? `<div class="l"><span>Frais MoMo avancés par le Studio, rendus au Studio</span><span class="n">${fmt(c.fraisRemb)}</span></div>` : ''}
       <div class="l tot" style="font-size:17px;background:var(--sf);margin:8px -8px 0;padding:10px 8px;border-radius:10px;border:1px solid var(--line)"><span>Reste à répartir</span><span class="n">${F_(c.net)}</span></div>
-      ${c.net < 0 ? `<div class="warn">Les prélèvements dépassent le montant reçu. Vérifie le nombre de photos et le prélèvement manuel.</div>` : ''}
       <div style="margin-top:8px">${repL}</div>
       ${c.frais && o.fraisMode !== 'inclus' ? `<div class="l"><span>Frais de retrait pris sur Studio</span><span class="n neg">− ${fmt(c.frais)}</span></div>` : ''}
       <div class="l tot"><span>Total réparti</span><span class="n ${sumR === c.net ? 'ok' : 'neg'}">${fmt(sumR)} ${sumR === c.net ? '✓' : '≠ net'}</span></div>
@@ -983,6 +997,7 @@ function checkForm() {
     if (!sa && num(o.recu) <= 0) return 'Indique le montant reçu, ou coche « Réservation sans avance » si le client n\'a rien payé.';
     if (o.st === 'prestation' && num(o.prix) <= 0) return 'Indique le montant de la séance (prix convenu avec le client).';
     if (o.st === 'reste' && o.sp_on) { const x = SP(o); if (!x.n) return 'Indique le nombre de photos en plus.'; if (!x.tot) return x.mode === 'global' ? 'Indique le prix global des photos en plus.' : 'Indique le prix par photo.'; }
+    { const t = prelevTrop(o); if (t) return o.st === 'reste' ? `Les prélèvements (${fmt(t.dem)} F) dépassent l'argent reçu (${fmt(t.recu)} F) : baisse les photos à prélever ou le prélèvement manuel, le reste se fera au prochain paiement.` : `L'avance ne couvre pas les prélèvements (${fmt(t.dem)} F pour ${fmt(t.recu)} F reçus) : mets 0 photo et 0 de prélèvement manuel, ils se feront au paiement après la séance.`; }
     if (o.st === 'reste' && resteDe(o.client) + SP(o).tot <= 0) return "Ce client n'a pas de reste à payer. Vérifie le nom, ou choisis « Nouvelle prestation ».";
   } else if (o.type === 'depense') {
     if (!String(o.motif).trim()) return 'Indique le motif de la dépense.';
@@ -1005,7 +1020,7 @@ function vVerif() {
   const o = setReports(F), c = calc(o);
   const L = (a, b) => b === '' || b == null ? '' : `<div class="l"><span class="note">${a}</span><span style="text-align:right;font-weight:500">${b}</span></div>`;
   let det = '';
-  if (o.type === 'entree') det = (SP(o).on ? L('Photos supplémentaires', suppTxt(o)) : '') + L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : S.online === false ? 'donné au retour du réseau' : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos${c.prelevReport ? ' + ' + fmt(c.prelevReport) + ' reporté' : ''} + ${fmt(c.prelev - c.prelevPhotos - c.prelevReport)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
+  if (o.type === 'entree') det = (SP(o).on ? L('Photos supplémentaires', suppTxt(o)) : '') + L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : S.online === false ? 'donné au retour du réseau' : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos + ${fmt(c.prelev - c.prelevPhotos)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
   else if (o.type === 'depense') det = L('Motif', esc(o.motif)) + L('Nom', esc(o.nom || '')) + L('Montant', F_(o.montant)) + L('Payé depuis', esc(o.compte)) + L('Réserve', esc(AFFL(o)));
   else det = L('De', esc(o.de)) + L('Vers', esc(o.vers)) + L('Montant', F_(o.montant)) + L('Frais', F_(o.frais));
   const hom = o.type === 'entree' && o.client && o.tel && o.st !== 'reste' ? creances().find(e => ckey(e.nom) === ckey(o.client) && e.tels.size && !e.tels.has((phone(o.tel) || {}).e)) : null;
@@ -1034,7 +1049,7 @@ async function saveOpRun(statut) {
   if (admin() && o.prestation === '__autre' && o.addListe && base.prestation && !S.prestations.some(p => norm(p.nom) === norm(base.prestation))) { try { const id = await DB.add('prestations', {nom:base.prestation}); S.prestations.push({id, nom:base.prestation}); await log('Prestation ajoutée', base.prestation); } catch (e) { console.warn(e); } }
   { const pid = o.progId || (o.type === 'entree' && o.st === 'reste' ? (progActif(o.client, true) || {}).id : ''); if (pid) base.progId = pid; } if (o.declIdx != null) base.declIdx = o.declIdx;
   if (base.type === 'entree' && o.sansAvance && ['prestation', 'evenement'].includes(o.st)) Object.assign(base, {sansAvance:true, recu:0, frais:0, manuel:0, fraisMode:'absorbe', compte:''});
-  if (base.type === 'entree') { const a = setReports({...base, editingId:o.editingId}); if (a.prelevReport) base.prelevReport = a.prelevReport; if (a.fraisRemb) base.fraisRemb = a.fraisRemb; }
+  if (base.type === 'entree') { const a = setReports({...base, editingId:o.editingId}); if (a.fraisRemb) base.fraisRemb = a.fraisRemb; }
   base.c = calc(base); base.statut = statut;
   if (statut === 'validee') Object.assign(base, {validePar:S.me.nom, valideA:nowISO()});
   try {
@@ -1103,7 +1118,7 @@ function vCreances() {
       <p class="note">Aucun argent n'entre : la créance baisse de ce montant, les réserves ne changent pas. C'est noté dans le journal, et tu peux l'annuler plus tard depuis la journée.</p>
       <div class="btns"><button class="btn sm p" data-a="graceOk" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}" data-r="${e.reste}">Confirmer la grâce</button><button class="btn sm g" data-a="graceNo">Annuler</button></div></div>` : ''}`).join('') : '<p class="note">Personne ne doit d\'argent au studio.</p>'}</div>
   ${(A_ => A_.length ? `<div class="card"><h2>Avances en faveur des clients (${A_.length})</h2>${A_.map(e => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(e.nom)}</div><div class="s">A payé plus que ce qu'il devait${e.tel ? ' · ' + esc(telAff(e.tel)) : ''}</div></div><span class="n ok">${fmt(e.avoir)}</span></div>`).join('')}<p class="note">Ce surplus viendra en déduction de sa prochaine prestation. Si c'est une erreur de saisie, fais annuler le paiement et ressaisis-le.</p></div>` : '')(creances().filter(e => e.avoir > 0))}
-  <p class="note">Un paiement de reste ne déclenche pas de prélèvement photos, sauf photos supplémentaires ou prélèvement reporté (réservation sans avance, avance trop petite). Le prélèvement manuel reste possible.</p></div>`;
+  <p class="note">Sur un paiement après la séance, l'équipe indique elle-même les photos à prélever (celles pas encore prélevées et les photos en plus) et le prélèvement manuel.</p></div>`;
 }
 
 function cqRes() {
@@ -1251,7 +1266,7 @@ function eReserves() {
   return `<div class="stack"><div class="kpis">${RES.map(k => `<div class="card kpi"><div class="note">${BK[k]} · ${P().pct[k]} %</div><div class="v ${r[k] < 0 ? 'neg' : ''}">${fmt(r[k])}</div><div class="bar"><i style="width:${Math.max(0, Math.min(100, r[k] / totR * 100))}%;${k === 'studio' ? 'background:var(--ink)' : ''}"></i></div></div>`).join('')}</div>
   <div class="cols"><div class="card"><h2>Autres enveloppes</h2>
     <div class="l"><span>Prélèvements (abonnements, internet…)</span><span class="n">${fmt(r.prelev)}</span></div>
-    ${(() => { const E = valid().filter(o => o.type === 'entree'); let ph = 0, nb = 0, man = 0, nm = 0; for (const o of E) { const c = cOf(o); ph += c.prelevPhotos + num(c.prelevReport); nb += c.prelevPhotos ? num(o.photos) : 0; const m = c.prelev - c.prelevPhotos - num(c.prelevReport); if (m) { man += m; nm++; } } const dep = r.prelev - ph - man;
+    ${(() => { const E = valid().filter(o => o.type === 'entree'); let ph = 0, nb = 0, man = 0, nm = 0; for (const o of E) { const c = cOf(o); ph += c.prelevPhotos; nb += c.prelevPhotos ? num(o.photos) : 0; const m = c.prelev - c.prelevPhotos; if (m) { man += m; nm++; } } const dep = r.prelev - ph - man;
       return `<div class="note" style="margin:-2px 0 8px 12px;line-height:1.6">dont prélèvement photos : <b>${fmt(ph)}</b> (${nb} photo${nb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F)<br>dont prélèvement manuel : <b>${fmt(man)}</b> (${nm} paiement${nm > 1 ? 's' : ''})${dep ? `<br>moins les dépenses payées avec cette enveloppe : <b>${fmt(-dep)}</b>` : ''}</div>`; })()}
     <div class="l"><span>Enveloppe frais de retrait</span><span class="n ${r.frais < 0 ? 'neg' : ''}">${fmt(r.frais)}</span></div>
     <div class="note" style="margin:-2px 0 8px 12px">Frais de retrait mis de côté sur les paiements MoMo des clients, moins les frais déjà payés par le studio.</div>
@@ -1353,7 +1368,7 @@ function buildBackup() {
   const resume = [['Rubrique', 'Montant (F)'], ['Sauvegarde du', dt(nowISO())], ['Faite par', S.me.nom], ['', ''], ['— OÙ EST L\'ARGENT —', ''], ...COMPTES.map(k => [k, sd[k]]), ['Total', tot], ['', ''], ['— ENVELOPPES —', ''], ...RES.map(k => [`${BK[k]} (${P().pct[k]} %)`, r[k]]), ['Prélèvements (abonnements…)', r.prelev], ['Enveloppe frais de retrait', r.frais], ['', ''], ['— CRÉANCES —', ''], ['Total à recouvrer', totR], ['Nombre de clients', cr.filter(e => e.reste > 0).length], ['', ''], ['Opérations validées', V.length], ['Programmes', S.progs.length]];
   const ops = [['Date', 'Type', 'Client / motif', 'Prestation', 'Montant (F)', 'Prix convenu (F)', 'Compte', 'Frais MoMo (F)', 'Photos', 'Prél. photos (F)', 'Prél. manuel (F)', 'Studio (F)', 'Dettes (F)', 'Matériel (F)', 'Personnel (F)', 'Statut', 'Saisi par', 'Validé par', 'Code reçu', 'Note']];
   for (const o of [...S.ops].sort((a, b) => a.date < b.date ? -1 : 1)) { const c = cOf(o);
-    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', (c.prelevPhotos + num(c.prelevReport)) || '', (c.prelev - c.prelevPhotos - num(c.prelevReport)) || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
+    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', c.prelevPhotos || '', (c.prelev - c.prelevPhotos) || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
   const pr = [['Date', 'Heure', 'Client', 'Téléphone', 'Prestation', 'Lieu', 'Équipe', 'Photos prévues', 'Statut', 'Payé (F)', 'Reste (F)', 'Séance faite par', 'Retouche par', 'Réclamations', 'Dossier clôturé']];
   for (const p of [...S.progs].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) { const e = cr.find(x => ckey(x.nom) === ckey(p.client || ''));
     pr.push([d0(p.date), p.heure || '', p.client || '', p.tel || '', p.prestation || '', p.lieu || '', (p.equipe || []).join(', '), num(p.nbPhotos) || '', p.annule ? 'Annulé' : ({prevu:'Prévu', post:'Post-production', termine:'Terminé', valide:'Validé', livre:'Livré'}[p.statut] || p.statut || ''), e ? e.paye : '', e ? e.reste : '', p.photographe || '', p.retouchePar || '', (p.recls || []).length || '', p.clos ? d0(p.clos.le) : '']); }
@@ -1812,15 +1827,18 @@ function progPayCard() {
   if (!staff()) return '';
   const aP = S.progs.filter(p => p.aPayer && !p.annule);
   const dc = S.progs.flatMap(p => (p.decls || []).map((d, i) => ({p, d, i}))).filter(x => x.d.ok === false);
-  if (!aP.length && !dc.length) return '';
+  // Séances faites, infos notées par l'équipe, client qui doit encore : à saisir quand il paie.
+  const sf = S.progs.filter(p => !p.annule && !p.clos && !p.aPayer && p.livA && p.paieVu !== p.livA && seanceFaite(p) && !(p.decls || []).some(d => d.ok === false) && paieOf(p).reste > 0);
+  if (!aP.length && !dc.length && !sf.length) return '';
+  const sfH = sf.length ? `<h2 style="margin-top:${aP.length || dc.length ? 12 : 0}px">Séances faites · paiement à faire (${sf.length})</h2>${sf.map(p => { const r = photosRestantes(p); return `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)}${p.prestation ? ' · ' + esc(p.prestation) : ''}</div><div class="s">Noté par ${esc(p.livPar || '')} le ${dL(p.livA)}${r ? ' · ' + r.n + ' photos' + (r.reste ? ', ' + r.reste + ' pas encore prélevées' : '') : ''} · reste ${F_(paieOf(p).reste)}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="sfPay" data-id="${esc(p.id)}">Saisir le paiement</button><button class="btn sm g" data-a="sfVu" data-id="${esc(p.id)}">Plus tard</button></div></div>`; }).join('')}<p class="note">« Plus tard » range la ligne ; elle revient si l'équipe note du nouveau. Le reste dû reste dans Créances.</p>` : '';
   return `<div class="card" style="border-color:var(--amb)">
   ${aP.length ? `<h2>Programmes sans paiement (${aP.length})</h2>${aP.map(p => `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)}${p.prestation ? ' · ' + esc(p.prestation) : ''}</div><div class="s">${p.date ? esc(dLy(p.date)) + ' · ' : ''}créé par ${esc(p.creePar || '')}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppPay" data-id="${esc(p.id)}">Saisir le paiement</button><button class="btn sm g" data-a="ppNone" data-id="${esc(p.id)}">Pas de paiement</button></div></div>`).join('')}` : ''}
-  ${dc.length ? `<h2 style="margin-top:${aP.length ? 12 : 0}px">Argent déclaré par l'équipe · à vérifier (${dc.length})</h2>${dc.map(({p, d, i}) => d.dit ? `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)} dit avoir déjà payé ${F_(d.montant)}</div><div class="s">Noté par ${esc(d.parNom)} le ${dL(d.quand)} · selon les finances : ${(x => x.paye ? 'payé ' + F_(x.paye) : 'aucun paiement trouvé')(paieOf(p))}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppDit" data-id="${esc(p.id)}" data-i="${i}">C'est juste</button><button class="btn sm d" data-a="ppDecl" data-id="${esc(p.id)}" data-i="${i}">Saisir le paiement</button><button class="btn sm g" data-a="ppEcart" data-id="${esc(p.id)}" data-i="${i}">Introuvable</button></div></div>` : `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)} · ${F_(d.montant)}</div><div class="s">${esc(d.mode)} · déclaré par ${esc(d.parNom)} le ${dL(d.quand)} ${tL(d.quand)}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppDecl" data-id="${esc(p.id)}" data-i="${i}">Saisir dans les finances</button><button class="btn sm g" data-a="ppEcart" data-id="${esc(p.id)}" data-i="${i}">Écarter</button></div></div>`).join('')}<p class="note">Vérifie que l'argent est bien dans la caisse ou sur la SIM avant de le saisir.</p>` : ''}</div>`;
+  ${dc.length ? `<h2 style="margin-top:${aP.length ? 12 : 0}px">Argent déclaré par l'équipe · à vérifier (${dc.length})</h2>${dc.map(({p, d, i}) => d.dit ? `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)} dit avoir déjà payé ${F_(d.montant)}</div><div class="s">Noté par ${esc(d.parNom)} le ${dL(d.quand)} · selon les finances : ${(x => x.paye ? 'payé ' + F_(x.paye) : 'aucun paiement trouvé')(paieOf(p))}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppDit" data-id="${esc(p.id)}" data-i="${i}">C'est juste</button><button class="btn sm d" data-a="ppDecl" data-id="${esc(p.id)}" data-i="${i}">Saisir le paiement</button><button class="btn sm g" data-a="ppEcart" data-id="${esc(p.id)}" data-i="${i}">Introuvable</button></div></div>` : `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">${esc(p.client)} · ${F_(d.montant)}</div><div class="s">${esc(d.mode)} · déclaré par ${esc(d.parNom)} le ${dL(d.quand)} ${tL(d.quand)}</div></div><div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end"><button class="btn sm d" data-a="ppDecl" data-id="${esc(p.id)}" data-i="${i}">Saisir dans les finances</button><button class="btn sm g" data-a="ppEcart" data-id="${esc(p.id)}" data-i="${i}">Écarter</button></div></div>`).join('')}<p class="note">Vérifie que l'argent est bien dans la caisse ou sur la SIM avant de le saisir.</p>` : ''}${sfH}</div>`;
 }
 function ppForm(p, x = {}) {
   const deja = creances().some(e => ckey(e.nom) === ckey(p.client));
   const J = joursOf(p)[0] || {};
-  return newForm('entree', {st:deja && x.reste ? 'reste' : (p.type === 'evenement' ? 'evenement' : 'prestation'), client:p.client || '', tel:p.tel || '', wa:p.wa || '', prestation:p.prestation || '', photos:p.nbPhotos ? String(p.nbPhotos) : '', rdvDate:J.date || p.date || '', rdvHeure:J.debut || p.heure || '', progId:p.id, ...x});
+  return newForm('entree', {st:deja && x.reste ? 'reste' : (p.type === 'evenement' ? 'evenement' : 'prestation'), client:p.client || '', tel:p.tel || '', wa:p.wa || '', prestation:p.prestation || '', photos:String(num(p.photosSel) || num(p.nbPhotos) || ''), rdvDate:J.date || p.date || '', rdvHeure:J.debut || p.heure || '', progId:p.id, ...x});
 }
 /* ---------- Stats travaux (Prince) ---------- */
 function eTravaux() {
@@ -1993,6 +2011,8 @@ const PA = {
   prep: t => { UI.rep = t.dataset.id; render(); const n = $('#repNote'); if (n) n.focus(); },
   prepNo: () => { UI.rep = null; render(); },
   prepOk: async t => { const note = (($('#repNote') || {}).value || '').trim(); if (!note) { toast('Écris ce qu\'il faut reprendre.'); return; } const p = S.progs.find(x => x.id === t.dataset.id); await progStep(p, 'reprendre', {note}); UI.rep = null; toast('Renvoyé en post-production'); render(); },
+  sfPay: t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; F = ppForm(p, {reste:true}); if (F.st === 'reste') F.prix = ''; delete F.reste; S.view = 'saisir'; render(); scrollTo(0, 0); },
+  sfVu: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; await DB.update('progs', p.id, {paieVu:p.livA}); p.paieVu = p.livA; toast('Rangé : le reste dû est toujours dans Créances'); render(); },
   ppPay: t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; F = ppForm(p); S.view = 'saisir'; render(); scrollTo(0, 0); },
   ppNone: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; const patch = {aPayer:false, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Marqué sans paiement'}]}; await DB.update('progs', p.id, patch); Object.assign(p, patch); await log('Programme sans paiement', p.client); toast('Noté : pas de paiement'); render(); },
   ppDecl: t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; const i = +t.dataset.i, d = (p.decls || [])[i]; if (!d) return;
@@ -2404,7 +2424,7 @@ const A = {
   modifier: () => { F.step = 'form'; render(); },
   valider: () => saveOp('validee'),
   brouillon: () => saveOp('brouillon'),
-  verif: t => { const o = S.ops.find(x => x.id === t.dataset.id); if (!o) return; F = {...newForm(o.type), ...clean(o), editingId:o.id, step:'verif', touched:{manuel:true, frais:true, fraisMode:true}}; S.view = 'saisir'; render(); scrollTo(0, 0); },
+  verif: t => { const o = S.ops.find(x => x.id === t.dataset.id); if (!o) return; F = {...newForm(o.type), ...clean(o), editingId:o.id, step:'verif', touched:{manuel:true, frais:true, fraisMode:true, photos:true}}; S.view = 'saisir'; render(); scrollTo(0, 0); },
   annul: t => { UI.annul = t.dataset.id; UI.dem = null; render(); },
   annulNo: () => { UI.annul = null; UI.dem = null; render(); },
   dem: t => { UI.dem = t.dataset.id; UI.annul = null; render(); },

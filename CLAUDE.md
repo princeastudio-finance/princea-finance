@@ -92,8 +92,12 @@ réclamations, tirer pour actualiser · 1.14.2 détail du reste corrigé · 1.14
 (autre conversation) · 1.14.4/1.14.5 microfinance (effet sur tous les comptes, argent sécurisé) ·
 1.14.6 réservation sans avance, sauvegarde Excel, remise à zéro (règles Firebase mises à jour).
 1.15.0 audit complet (branche de travail, mise en ligne après accord de Prince) : anti double appui, réglages qui gardent
-`resetAt` (+ vérification toutes les 5 min), prélèvements jamais plus grands que l'argent reçu et reportés au paiement suivant
-(`prelevReport`, `c.prelevManque`, aussi pour la réservation sans avance), frais MoMo avancés rendus au Studio (`fraisRemb`),
+`resetAt` (+ vérification toutes les 5 min), prélèvements jamais plus grands que l'argent reçu : la saisie est **bloquée**
+(`prelevTrop`), rien n'est reporté tout seul — règle de Prince : pas de prélèvement à la réservation sans avance ni sur une
+petite avance (cases à 0) ; au paiement après la séance l'équipe indique elle-même les « Photos à prélever sur ce paiement »
+(proposées d'après le nombre noté par l'équipe dans « Après la séance », moins celles déjà prélevées : `photosRestantes`) et
+le prélèvement manuel. Carte « Séances faites · paiement à faire » (staff, bouton « Plus tard » = `paieVu`).
+Frais MoMo avancés rendus au Studio (`fraisRemb`),
 « 25.000 » = 25000, dépenses possibles depuis les enveloppes prélèvements / frais (+ `fraisMomo` d'une dépense), paiement des
 programmes par dossier (`paieOf`), avances des clients (trop-payé) signalées, journée au même numéro sur tous les téléphones
 (`J-AAAA-MM-JJ`, jour de travail qui commence à 5 h), code de reçu donné au retour du réseau (`codeAttente`, `fixCodes`),
