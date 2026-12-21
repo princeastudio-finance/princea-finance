@@ -1,0 +1,102 @@
+# PrinceA Studio — appli de gestion (fiche de départ pour Claude Code)
+
+Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
+Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
+Version en ligne au moment de cette fiche : **1.14.6** (variable `VERSION` dans `index.html`).
+
+## Règles de travail avec Prince (à respecter à chaque session)
+
+1. **Toujours demander à Prince avant :**
+   - de toucher aux règles Firebase (Firestore Rules) ;
+   - de toucher aux données réelles (lecture massive, modification, effacement, migration) ;
+   - de publier (commit/push sur `main` = mise en ligne immédiate pour toute l'équipe).
+   Explique en une ou deux phrases ce que tu vas faire et attends son « oui, vas-y ».
+2. Parle **français**, simplement, étape par étape. Prince travaille souvent à la voix et depuis son iPhone.
+3. Pas d'essais à l'aveugle : trouve la cause, confirme-la, puis corrige. Il déteste tourner en rond.
+4. **Anticipe** les réalités du terrain et les fonctions habituelles des bonnes applis (tirer pour actualiser,
+   événements sur plusieurs jours, recherche, etc.) et propose-les toi-même.
+5. L'appli doit rester **simple** pour l'équipe (assistante, chef technique, techniciens).
+6. Avant chaque mise en ligne : augmente `VERSION`, teste en mode démo, puis dis à Prince ce qui change.
+7. Une seule source de vérité : ce dépôt. Ne pas modifier l'appli ailleurs en parallèle.
+
+## Sécurité — à ne JAMAIS mettre dans ce dépôt (il est public)
+
+- l'adresse Gmail de Prince : `ADMIN_EMAIL` reste `""` dans `index.html` ;
+- la clé secrète du raccourci MoMo (champ `cle` des documents `inbox`) ;
+- les vrais codes à 6 chiffres de l'équipe (ne jamais les écrire dans le chat non plus) ;
+- le fichier des règles Firebase complet (il contient l'email et la clé). Prince le garde à part.
+  Si tu modifies les règles, donne-lui le texte complet à coller dans Firebase › Firestore › Règles › Publier.
+La config Firebase web (`FIREBASE_CONFIG`) est publique par nature, c'est normal qu'elle soit dans le fichier.
+
+## Technique
+
+- **Un seul fichier** : `index.html` (HTML + CSS + JS vanilla en module, ~280 Ko). Pas de build, pas de dépendances.
+- Hébergement : **GitHub Pages** — https://princeastudio-finance.github.io/princea-finance/
+  (plus tard peut-être Firebase Hosting, depuis l'ordinateur de Prince).
+- Données : **Firebase** projet `princea-studio`, Auth Google + Firestore (SDK 10.12.2 chargé depuis gstatic).
+  Cache local IndexedDB, synchro incrémentale par champ `maj` (`syncColl`, `syncAll`, `merge`).
+  ⚠ La synchro incrémentale ne voit pas les suppressions : après une remise à zéro, `params/general.resetAt`
+  force chaque téléphone à vider son cache.
+- Couche d'accès `DB` (all, get, set, update, add, since, where, recent, nextNum, delAll) avec deux
+  implémentations : Firestore (`fireInit`) et **démo** (`demoDB`, localStorage `pf_demo`).
+- **Mode démo** : mettre `const FIREBASE_CONFIG = null;` → données fictives, comptes de démo
+  Prince 111111, Assistante 222222, Secrétaire 333333, Jean (chef technique) 444444, Marc 555555, Ines 666666.
+  Toujours tester en démo (copie locale avec config à null), jamais sur les vraies données.
+- Hooks de test en démo : `window.__S` (état) et `window.__T` (buildRecu, buildBon, recuData, livsOf, paieOf).
+
+### Collections Firestore
+`users` (rôle, actif, codeHash, drapeaux peutValider / peutLivrer / peutCreer), `params` (`general` = réglages,
+`equipe` = noms), `prestations` (liste, sans prix), `ops` (toutes les opérations d'argent), `journees`
+(ouverture/clôture, pointage caisse et SIM), `journal` (historique), `inbox` (SMS MoMo envoyés par le
+raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes de reçu PA-année-0001).
+
+### Rôles
+- `admin` (Prince) : tout, dont réglages, stats, réserves, annulations, grâce, remise à zéro.
+- `saisie` (assistante, secrétaire) : saisie d'argent, programmes, reçus. `staff()` = admin ou saisie.
+- `prog` (équipe technique : chef technique Jean, techniciens) : voit seulement les programmes où il est dans
+  l'équipe, aucune finance. Drapeaux : `peutCreer` (créer des programmes), `peutValider`, `peutLivrer`.
+
+## Règles métier (le cœur de l'appli)
+
+- **Répartition** de chaque entrée (après frais inclus et prélèvements) : Studio 40 %, Dettes 25 %,
+  Matériel 20 %, Personnel 15 % (réglable). Arrondi au 500 ; le Studio prend le reste.
+- **Prélèvements** : 500 F par photo (`parPhoto`) + prélèvement manuel (500 F proposé dès qu'il y a des photos).
+  Enveloppe « Prélèvements » pour abonnements, internet… Enveloppe « frais de retrait » MoMo à part.
+- **Frais MoMo** : inclus par le client / non inclus (le studio paie) / à ajouter au reste dû.
+- **Types d'entrée** (`st`) : prestation (nouvelle), reste (paiement de reste / après séance, avec photos en
+  plus possibles), evenement, simple, reprise (créance d'avant l'appli), remise (grâce accordée).
+- **Réservation sans avance** (`sansAvance`) : 0 F reçu, aucun compte touché, programme créé, créance du total.
+- **Créances** : calculées par client (clé = nom normalisé, `ckey`) à partir des opérations validées.
+- **Grâce** (« Faire grâce », admin) : opération `remise`, baisse la créance sans mouvement d'argent.
+- **Comptes** : SIM Prince, SIM Assistante, Caisse, Microfinance. Un dépôt = transfert vers Microfinance ;
+  un retrait = transfert Microfinance → Caisse puis dépense avec son enveloppe. Retrait limité au solde.
+- **Journée** : ouverte le matin, clôturée le soir avec pointage (caisse obligatoire, SIM facultatives) ;
+  les écarts sont notés et expliqués (forfait, transport, nourriture…), « solde de départ » la 1re fois.
+- **Opérations** : brouillon → validée (verrouillée). Annulation par Prince seulement (l'équipe demande).
+- **Programmes** : prévu → séance faite → post-production → terminé → validé → livré ; événements sur plusieurs
+  dates ; livrables par jour (photos, film, teaser, contenu, album…) ; « Qui a fait quoi » (séance, retouche) ;
+  réclamations client (même après clôture) avec historique par personne (stats, admin seulement) ;
+  « Clôturer le dossier » → **Bon de fin de prestation** à envoyer au client.
+- **Reçus** : image/PDF générés dans le téléphone (canvas → JPEG → PDF), partage WhatsApp. Reçu après séance
+  avec photos en plus (prix réduit possible), reçu événement (dates, « ce qui est compris », avances successives).
+- **MoMo** : le raccourci iPhone ouvre l'appli avec le SMS (`#sim=prince&sms=…`) ; l'appli reconnaît le format,
+  classe seule les forfaits, propose « Électricité (SBEE) », reconnaît les transferts de l'assistante
+  (numéro dans Réglages). Les SMS reçus par l'ancienne méthode arrivent dans `inbox`.
+- **Sauvegarde Excel** (Réglages) : .xlsx fait dans le téléphone (zip maison, sans librairie), 7 onglets.
+- **Repartir de zéro** (Réglages, admin) : efface ops, progs, journees, inbox, journal, compteurs ;
+  garde users, params, prestations. Sauvegarde proposée d'abord, mot EFFACER, double confirmation.
+
+## Historique récent
+1.12 SMS MoMo tous formats · 1.13 chef technique crée des programmes · 1.14 reçus, livrables, bon de fin,
+réclamations, tirer pour actualiser · 1.14.2 détail du reste corrigé · 1.14.3 grâce + pointage du soir
+(autre conversation) · 1.14.4/1.14.5 microfinance (effet sur tous les comptes, argent sécurisé) ·
+1.14.6 réservation sans avance, sauvegarde Excel, remise à zéro (règles Firebase mises à jour).
+
+## À faire / en attente
+- **Audit complet** demandé par Prince : cohérence des calculs (répartition, créances, soldes, prélèvements),
+  sécurité des règles, performance (fichier de 280 Ko), bugs, simplicité pour l'équipe. Présenter d'abord la
+  liste des constats par priorité, puis corriger après accord.
+- Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
+- Raccourci MoMo iPhone : mis de côté pour l'instant par Prince ; Canal Box (SMS à ajouter quand Prince envoie
+  une capture).
+- Idées reportées : galerie client privée (photos débloquées après paiement), passage à Firebase Hosting.

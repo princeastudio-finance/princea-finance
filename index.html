@@ -146,7 +146,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.14.5";
+const VERSION = "1.14.6";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -201,6 +201,7 @@ function demoDB() {
     async since(c, ms) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {}).filter(x => num(x.maj) >= ms)); },
     async where(c, k, v) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {}).filter(x => x[k] === v)); },
     async recent(c, k, n) { mem = LS.get('pf_demo', mem); return clean(Object.values((mem && mem[c]) || {}).sort((a, b) => a[k] < b[k] ? 1 : -1).slice(0, n)); },
+    async delAll(c, ids) { mem = LS.get('pf_demo', mem); for (const id of ids) if (mem[c]) delete mem[c][id]; save(); },
     async nextNum(id, floor) { mem.compteurs = mem.compteurs || {}; const n = Math.max(num((mem.compteurs[id] || {}).n), floor) + 1; mem.compteurs[id] = {n}; save(); return n; }
   };
 }
@@ -225,6 +226,7 @@ async function fireInit() {
     async since(c, ms) { const s = await Fs.getDocs(Fs.query(Fs.collection(db, c), Fs.where('maj', '>=', Fs.Timestamp.fromMillis(ms)))); return s.docs.map(fx); },
     async where(c, k, v) { const s = await Fs.getDocs(Fs.query(Fs.collection(db, c), Fs.where(k, '==', v))); return s.docs.map(fx); },
     async recent(c, k, n) { const s = await Fs.getDocs(Fs.query(Fs.collection(db, c), Fs.orderBy(k, 'desc'), Fs.limit(n))); return s.docs.map(fx); },
+    async delAll(c, ids) { for (let i = 0; i < ids.length; i += 400) { const b = Fs.writeBatch(db); for (const id of ids.slice(i, i + 400)) b.delete(Fs.doc(db, c, id)); await b.commit(); } },
     async nextNum(id, floor) { const ref = Fs.doc(db, 'compteurs', id); return Fs.runTransaction(db, async t => { const d = await t.get(ref); const n = Math.max(d.exists() ? num(d.data().n) : 0, floor) + 1; t.set(ref, {n, maj:Fs.serverTimestamp()}); return n; }); }
   };
   AUTH = {
@@ -250,16 +252,17 @@ function calc(o) {
   if (o.type === 'entree') {
     if (o.st === 'reprise') { c.du = num(o.prix); return c; }
     if (o.st === 'remise') { c.du = -num(o.prix); return c; }
-    const recu = num(o.recu), frais = o.compte !== 'Caisse' ? num(o.frais) : 0;
+    const sa = !!o.sansAvance && ['prestation', 'evenement'].includes(o.st);
+    const recu = sa ? 0 : num(o.recu), frais = sa || o.compte === 'Caisse' ? 0 : num(o.frais);
     c.frais = frais;
     c.montant = (frais && o.fraisMode === 'inclus') ? recu - frais : recu;
-    c.prelevPhotos = o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto);
-    c.prelev = c.prelevPhotos + num(o.manuel);
+    c.prelevPhotos = o.st === 'simple' || sa ? 0 : num(o.photos) * num(P().parPhoto);
+    c.prelev = c.prelevPhotos + (sa ? 0 : num(o.manuel));
     c.net = c.montant - c.prelev;
     Object.assign(c.rep, repartir(c.net, o.aff));
     c.rep.prelev = c.prelev;
     if (frais) { c.rep.frais = frais; if (o.fraisMode !== 'inclus') c.rep.studio -= frais; }
-    add(o.compte, recu);
+    if (!sa) add(o.compte, recu);
     if (o.st === 'prestation' || (o.st === 'evenement' && num(o.prix) > 0)) c.du = num(o.prix);
     if (frais && o.fraisMode === 'reste') c.du += frais;
     if (o.st === 'reste') c.du += SP(o).tot;
@@ -507,6 +510,7 @@ async function enterApp() {
     await syncColl('progs').catch(e => console.warn(e)); S.equipeNoms = ((await DB.get('params', 'equipe').catch(() => null)) || {}).noms || [];
     if (!staff()) throw 'prog';
     S.params = {...DEF_PARAMS, ...((await DB.get('params', 'general')) || {})};
+    if (S.params.resetAt && LS.get('pf_resetAt', '') !== S.params.resetAt) { await cacheClear().catch(() => {}); SYNC.last = {}; LS.set('pf_resetAt', S.params.resetAt); }
     S.params.pct = {...DEF_PARAMS.pct, ...(S.params.pct || {})};
     S.prestations = (await DB.all('prestations')).filter(p => !p.retiree).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
     await syncAll();
@@ -626,13 +630,14 @@ async function keyIn(k) {
 /* ---------- Aujourd'hui ---------- */
 function opTitle(o) { return o.type === 'entree' ? o.client : o.type === 'depense' ? o.motif : o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.type === 'ajustement' ? ((o.compte || 'Caisse') === 'Caisse' ? 'Écart de caisse' : 'Écart · ' + o.compte) : 'Imputation d\'écart'; }
 function opSub(o) {
-  if (o.type === 'entree') return [ST[o.st], o.prestation, o.code || (o.ref ? 'reçu ' + o.ref : ''), o.st === 'reprise' || o.st === 'remise' ? 'aucun argent reçu' : o.compte, o.st === 'remise' ? o.note : ''].filter(Boolean).join(' · ');
+  if (o.type === 'entree') return [ST[o.st], o.prestation, o.code || (o.ref ? 'reçu ' + o.ref : ''), o.st === 'reprise' || o.st === 'remise' ? 'aucun argent reçu' : o.sansAvance ? 'réservation sans avance' : o.compte, o.st === 'remise' ? o.note : ''].filter(Boolean).join(' · ');
   if (o.type === 'depense') return ['Dépense', o.nom, o.compte, AFFL(o)].filter(Boolean).join(' · ');
   if (o.type === 'transfert') return 'Transfert interne' + (num(o.frais) ? ` · frais ${fmt(o.frais)}` : '');
   if (o.type === 'ajustement') return o.motif || '';
   return `Vers ${AFF[o.aff]}`;
 }
 function opAmt(o) {
+  if (o.type === 'entree' && o.sansAvance) return `<span class="n">${fmt(o.prix)}</span> <span class="note">réservé</span>`;
   if (o.type === 'entree' && o.st === 'remise') return `<span class="n">${fmt(o.prix)}</span> <span class="note">offert</span>`;
   if (o.type === 'entree') return o.st === 'reprise' ? `<span class="n">${fmt(o.prix)}</span> <span class="note">dû</span>` : `<span class="n">${fmt(o.recu)}</span>`;
   if (o.type === 'depense') return `<span class="n neg">− ${fmt(o.montant)}</span>`;
@@ -755,14 +760,16 @@ function fEntree() {
     <label class="fld">Heure du rendez-vous<input id="rdvHeure" type="time" value="${esc(F.rdvHeure || '')}"></label></div>
   <div class="grid2">
     <label class="fld" data-show="prestation evenement reprise"><span id="lprix">Montant de la séance (prix convenu)</span><input id="prix" inputmode="numeric" value="${esc(F.prix)}"></label>
-    <label class="fld" data-show="prestation reste evenement simple">Montant reçu<input id="recu" inputmode="numeric" value="${esc(F.recu)}"></label></div>
-  <div class="grid2" data-show="prestation reste evenement simple">
+    <label class="fld" data-av data-show="prestation reste evenement simple">Montant reçu<input id="recu" inputmode="numeric" value="${esc(F.recu)}"></label></div>
+  <label data-show="prestation evenement" style="display:flex;gap:8px;align-items:center;font-size:15px;margin:2px 0"><input type="checkbox" id="sansAvance" ${F.sansAvance ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> Réservation sans avance (le client n'a encore rien payé)</label>
+  <p class="note" id="saNote" ${F.sansAvance ? '' : 'hidden'}>Rien n'entre dans la caisse ni sur les SIM. Le programme est créé pour l'équipe et le client apparaît dans Créances pour le montant convenu. Le prélèvement photos se fera au premier paiement.</p>
+  <div class="grid2" data-av data-show="prestation reste evenement simple">
     <label class="fld">Reçu sur<select id="compte">${['SIM Prince','SIM Assistante','Caisse'].map(c => opt(c, c === 'Caisse' ? 'Caisse (espèces)' : c, F.compte)).join('')}</select></label>
     <label class="fld" data-momo>Frais de retrait MoMo<input id="frais" inputmode="numeric" value="${esc(F.frais)}"></label></div>
-  <div data-momo data-show="prestation reste evenement simple"><span class="lab">Frais de retrait : l'appli propose, tu confirmes</span><div class="seg">${radio('fraisMode', 'inclus', 'Inclus par le client', F.fraisMode)}${radio('fraisMode', 'absorbe', 'Non inclus · le studio paie', F.fraisMode)}${radio('fraisMode', 'reste', 'Non inclus · ajouter au reste dû', F.fraisMode)}</div></div>
+  <div data-momo data-av data-show="prestation reste evenement simple"><span class="lab">Frais de retrait : l'appli propose, tu confirmes</span><div class="seg">${radio('fraisMode', 'inclus', 'Inclus par le client', F.fraisMode)}${radio('fraisMode', 'absorbe', 'Non inclus · le studio paie', F.fraisMode)}${radio('fraisMode', 'reste', 'Non inclus · ajouter au reste dû', F.fraisMode)}</div></div>
   <div class="grid2" data-show="prestation reste evenement simple">
     <label class="fld" data-show="prestation reste evenement"><span id="lphotos">Nombre de photos</span><input id="photos" inputmode="numeric" value="${esc(F.photos)}"></label>
-    <label class="fld">Prélèvement manuel<input id="manuel" inputmode="numeric" value="${esc(F.manuel)}"></label></div>
+    <label class="fld" data-av>Prélèvement manuel<input id="manuel" inputmode="numeric" value="${esc(F.manuel)}"></label></div>
   <div id="dupW"></div>
   <div data-show="reste" class="stack" style="gap:8px;border:1px dashed var(--edge);border-radius:12px;padding:10px">
     <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="sp_on" ${F.sp_on ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> Il y a des photos supplémentaires</label>
@@ -821,6 +828,9 @@ function refreshForm() {
       const momoOk = !('momo' in el.dataset) || momo;
       el.hidden = !(showOk && momoOk);
     }
+    const sa = !!F.sansAvance && ['prestation', 'evenement'].includes(F.st);
+    if (sa) for (const el of f.querySelectorAll('[data-av]')) el.hidden = true;
+    const san = $('#saNote'); if (san) san.hidden = !sa;
     const spw = $('#spW'); if (spw) { spw.hidden = !F.sp_on; const m = F.sp_mode || 'unit'; $('#spU').hidden = m !== 'unit'; $('#spG').hidden = m !== 'global';
       const x = SP(F); if (F.sp_on && x.n && String(F.photos) !== String(x.n)) { F.photos = String(x.n); const ph = $('#photos'); if (ph && document.activeElement !== ph) ph.value = F.photos; }
       const r0 = F.st === 'reste' ? resteDe(F.client) : 0; $('#spInfo').innerHTML = F.sp_on ? `Photos en plus : <b>${F_(x.tot)}</b> · reste de la séance : ${F_(r0)} · <b>à payer en tout : ${F_(x.tot + r0)}</b>` : ''; }
@@ -880,7 +890,9 @@ function checkForm() {
     if (!String(o.client).trim() && o.st !== 'simple') return 'Indique le nom du client.';
     if (o.prestation === '__autre' && !String(o.prestaAutre || '').trim()) return 'Écris la prestation, ou choisis-la dans la liste.';
     if (o.st === 'reprise') return num(o.prix) > 0 ? '' : 'Indique le montant encore dû.';
-    if (num(o.recu) <= 0) return 'Indique le montant reçu.';
+    const sa = !!o.sansAvance && ['prestation', 'evenement'].includes(o.st);
+    if (sa && o.st === 'evenement' && num(o.prix) <= 0) return "Pour une réservation sans avance, indique le montant convenu de l'événement.";
+    if (!sa && num(o.recu) <= 0) return 'Indique le montant reçu, ou coche « Réservation sans avance » si le client n\'a rien payé.';
     if (o.st === 'prestation' && num(o.prix) <= 0) return 'Indique le montant de la séance (prix convenu avec le client).';
     if (o.st === 'reste' && o.sp_on) { const x = SP(o); if (!x.n) return 'Indique le nombre de photos en plus.'; if (!x.tot) return x.mode === 'global' ? 'Indique le prix global des photos en plus.' : 'Indique le prix par photo.'; }
     if (o.st === 'reste' && resteDe(o.client) + SP(o).tot <= 0) return "Ce client n'a pas de reste à payer. Vérifie le nom, ou choisis « Nouvelle prestation ».";
@@ -927,6 +939,7 @@ async function saveOp(statut, direct) {
   if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || await codeSuivant();
   if (admin() && o.prestation === '__autre' && o.addListe && base.prestation && !S.prestations.some(p => norm(p.nom) === norm(base.prestation))) { try { const id = await DB.add('prestations', {nom:base.prestation}); S.prestations.push({id, nom:base.prestation}); await log('Prestation ajoutée', base.prestation); } catch (e) { console.warn(e); } }
   { const pid = o.progId || (o.type === 'entree' && o.st === 'reste' ? (progActif(o.client, true) || {}).id : ''); if (pid) base.progId = pid; } if (o.declIdx != null) base.declIdx = o.declIdx;
+  if (base.type === 'entree' && o.sansAvance && ['prestation', 'evenement'].includes(o.st)) Object.assign(base, {sansAvance:true, recu:0, frais:0, manuel:0, fraisMode:'absorbe', compte:''});
   base.c = calc(base); base.statut = statut;
   if (statut === 'validee') Object.assign(base, {validePar:S.me.nom, valideA:nowISO()});
   try {
@@ -1196,9 +1209,66 @@ function eReglages() {
     <p class="note">Les opérations déjà validées gardent le calcul du jour où elles ont été faites.</p></form>
   <div class="card stack"><h2>Mes prestations</h2>${S.prestations.map(x => `<div class="row"><span>${esc(x.nom)}</span><button class="btn sm g" data-a="delPresta" data-id="${esc(x.id)}">Retirer</button></div>`).join('')}
     <div class="btns"><input id="np" placeholder="Nouvelle prestation" style="flex:1"><button class="btn sm d" data-a="addPresta">Ajouter</button></div>
-    <p class="note">Pas de prix ici : on note le prix convenu avec chaque client au moment de la saisie.</p></div></div>`;
+    <p class="note">Pas de prix ici : on note le prix convenu avec chaque client au moment de la saisie.</p></div>
+  <div class="card stack"><h2>Sauvegarde Excel</h2><p class="note">Un fichier Excel avec tout ce qui est enregistré : résumé, opérations, programmes, créances, journées, journal et SMS MoMo. Tu peux le faire quand tu veux, par exemple chaque fin de mois.</p>
+    <div class="btns"><button class="btn d" data-a="xlsSave">Télécharger la sauvegarde Excel</button></div></div>
+  <div class="card stack" style="border-color:#b0102a"><h2 class="neg">Repartir de zéro</h2>
+    <p class="note"><b>Efface :</b> les opérations, les programmes, les créances, les journées, le journal et les SMS MoMo. Les codes de reçu repartent à 0001.<br><b>Garde :</b> l'équipe et les accès, les réglages, les pourcentages et la liste des prestations.</p>
+    ${UI.rs ? `<div class="stack" style="gap:8px">
+      <div class="btns"><button class="btn sm d" data-a="xlsSave">1. Télécharger d'abord la sauvegarde</button>${UI.rsSaved ? '<span class="note" style="color:#1f7a3f;align-self:center">✓ Sauvegarde téléchargée</span>' : ''}</div>
+      ${UI.rsSaved ? '' : `<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="rs_sans" style="width:20px;height:20px"> Je ne veux pas de sauvegarde</label>`}
+      <label class="fld">2. Pour confirmer, écris EFFACER<input id="rs_mot" autocomplete="off" autocapitalize="characters" placeholder="EFFACER"></label>
+      <p class="note">Demande à l'équipe de fermer l'appli avant. Ensuite, chaque téléphone repart vide à sa prochaine ouverture.</p>
+      <div class="btns"><button class="btn sm p" data-a="resetGo">Tout effacer</button><button class="btn sm g" data-a="resetNo">Annuler</button></div></div>`
+    : `<div class="btns"><button class="btn sm g" data-a="resetOpen">Remettre à zéro les données…</button></div>`}</div></div>`;
 }
 
+/* ---------- Sauvegarde Excel (fichier .xlsx fait dans le téléphone, sans internet) ---------- */
+function xlsxBlob(sheets) {
+  const X = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, '');
+  const col = i => { let s = ''; i++; while (i) { const m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; };
+  const sheetXml = sh => `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${(sh.w || []).map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${sh.rows.map((r, ri) => `<row r="${ri + 1}">${r.map((v, ci) => { const ref = col(ci) + (ri + 1), st = ri === 0 ? ' s="1"' : typeof v === 'number' ? ' s="2"' : '';
+    return typeof v === 'number' && isFinite(v) ? `<c r="${ref}"${st}><v>${v}</v></c>` : v === '' || v == null ? '' : `<c r="${ref}" t="inlineStr"${st}><is><t xml:space="preserve">${X(v)}</t></is></c>`; }).join('')}</row>`).join('')}</sheetData>${sh.rows.length > 1 ? `<autoFilter ref="A1:${col(sh.rows[0].length - 1)}${sh.rows.length}"/>` : ''}</worksheet>`;
+  const files = [
+    ['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join('')}</Types>`],
+    ['_rels/.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+    ['xl/workbook.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>${sheets.map((sh, i) => `<sheet name="${X(sh.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`],
+    ['xl/_rels/workbook.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join('')}<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`],
+    ['xl/styles.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFB0102A"/></patternFill></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`],
+    ...sheets.map((sh, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sh)])];
+  // ZIP (sans compression)
+  const enc = new TextEncoder(), T = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; T[n] = c >>> 0; }
+  const crc = b => { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = T[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+  const parts = [], cen = []; let off = 0;
+  const h = (n, v) => { const a = new Uint8Array(n); const d = new DataView(a.buffer); v(d); return a; };
+  for (const [name, txt] of files) { const nb = enc.encode(name), data = enc.encode(txt), cr = crc(data);
+    const lh = h(30, d => { d.setUint32(0, 0x04034b50, true); d.setUint16(4, 20, true); d.setUint16(6, 0x0800, true); d.setUint16(8, 0, true); d.setUint32(14, cr, true); d.setUint32(18, data.length, true); d.setUint32(22, data.length, true); d.setUint16(26, nb.length, true); });
+    parts.push(lh, nb, data);
+    cen.push(h(46, d => { d.setUint32(0, 0x02014b50, true); d.setUint16(4, 20, true); d.setUint16(6, 20, true); d.setUint16(8, 0x0800, true); d.setUint32(16, cr, true); d.setUint32(20, data.length, true); d.setUint32(24, data.length, true); d.setUint16(28, nb.length, true); d.setUint32(42, off, true); }), nb);
+    off += 30 + nb.length + data.length; }
+  const cs = cen.reduce((a, x) => a + x.length, 0);
+  const end = h(22, d => { d.setUint32(0, 0x06054b50, true); d.setUint16(8, files.length, true); d.setUint16(10, files.length, true); d.setUint32(12, cs, true); d.setUint32(16, off, true); });
+  return new Blob([...parts, ...cen, end], {type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+}
+function buildBackup() {
+  const V = valid(), r = sumRep(V), sd = soldes(), cr = creances(), dt = x => x ? `${ymd(x).split('-').reverse().join('/')} ${tL(x)}` : '', d0 = x => x ? ymd(x).split('-').reverse().join('/') : '';
+  const TY = {entree:'Entrée', depense:'Dépense', transfert:'Transfert', ajustement:'Écart de caisse', imputation:'Imputation'};
+  const totR = cr.reduce((a, e) => a + e.reste, 0), tot = COMPTES.reduce((a, k) => a + sd[k], 0);
+  const resume = [['Rubrique', 'Montant (F)'], ['Sauvegarde du', dt(nowISO())], ['Faite par', S.me.nom], ['', ''], ['— OÙ EST L\'ARGENT —', ''], ...COMPTES.map(k => [k, sd[k]]), ['Total', tot], ['', ''], ['— ENVELOPPES —', ''], ...RES.map(k => [`${BK[k]} (${P().pct[k]} %)`, r[k]]), ['Prélèvements (abonnements…)', r.prelev], ['Enveloppe frais de retrait', r.frais], ['', ''], ['— CRÉANCES —', ''], ['Total à recouvrer', totR], ['Nombre de clients', cr.filter(e => e.reste > 0).length], ['', ''], ['Opérations validées', V.length], ['Programmes', S.progs.length]];
+  const ops = [['Date', 'Type', 'Client / motif', 'Prestation', 'Montant (F)', 'Prix convenu (F)', 'Compte', 'Frais MoMo (F)', 'Photos', 'Prél. photos (F)', 'Prél. manuel (F)', 'Studio (F)', 'Dettes (F)', 'Matériel (F)', 'Personnel (F)', 'Statut', 'Saisi par', 'Validé par', 'Code reçu', 'Note']];
+  for (const o of [...S.ops].sort((a, b) => a.date < b.date ? -1 : 1)) { const c = cOf(o);
+    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', c.prelevPhotos || '', (c.prelev - c.prelevPhotos) || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
+  const pr = [['Date', 'Heure', 'Client', 'Téléphone', 'Prestation', 'Lieu', 'Équipe', 'Photos prévues', 'Statut', 'Payé (F)', 'Reste (F)', 'Séance faite par', 'Retouche par', 'Réclamations', 'Dossier clôturé']];
+  for (const p of [...S.progs].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) { const e = cr.find(x => ckey(x.nom) === ckey(p.client || ''));
+    pr.push([d0(p.date), p.heure || '', p.client || '', p.tel || '', p.prestation || '', p.lieu || '', (p.equipe || []).join(', '), num(p.nbPhotos) || '', p.annule ? 'Annulé' : ({prevu:'Prévu', post:'Post-production', termine:'Terminé', valide:'Validé', livre:'Livré'}[p.statut] || p.statut || ''), e ? e.paye : '', e ? e.reste : '', p.photographe || '', p.retouchePar || '', (p.recls || []).length || '', p.clos ? d0(p.clos.le) : '']); }
+  const cre = [['Client', 'Téléphone', 'Prestation', 'Depuis', 'Total dû (F)', 'Payé (F)', 'Reste (F)']];
+  for (const e of cr.filter(e => e.reste > 0).sort((a, b) => b.reste - a.reste)) cre.push([e.nom, e.tel || '', e.prest || '', d0(e.depuis), e.du, e.paye, e.reste]);
+  const jo = [['Ouverte le', 'Clôturée le', 'Clôturée par', 'Caisse attendue (F)', 'Caisse comptée (F)', 'Écart (F)', 'Explication']];
+  for (const j of [...S.journees].sort((a, b) => a.debut < b.debut ? -1 : 1)) jo.push([dt(j.debut), dt(j.fin), j.auto ? 'Automatique' : j.clotureePar || '', j.attendu ?? '', j.compte ?? '', j.ecart ?? '', j.motif || '']);
+  const jl = [['Quand', 'Qui', 'Action', 'Détail']]; for (const x of [...(S.journal || [])].sort((a, b) => a.quand < b.quand ? -1 : 1)) jl.push([dt(x.quand), x.qui || x.nom || x.email || '', x.action || '', x.detail || '']);
+  const mm = [['Reçu le', 'SIM', 'SMS', 'Suite donnée']]; for (const x of (S.inboxAll || [])) mm.push([dt(x.maj ? new Date(x.maj).toISOString() : ''), x.sim || '', x.sms || '', x.statut === 'traite' ? 'Saisi' : x.statut === 'ignore' ? 'Abandonné' : 'À traiter']);
+  return xlsxBlob([{name:'Résumé', rows:resume, w:[34, 18]}, {name:'Opérations', rows:ops, w:[16, 22, 26, 18, 12, 13, 22, 11, 8, 12, 12, 11, 11, 11, 11, 11, 16, 16, 15, 30]}, {name:'Programmes', rows:pr, w:[11, 7, 24, 16, 18, 14, 22, 10, 12, 11, 11, 16, 16, 11, 13]}, {name:'Créances', rows:cre, w:[26, 18, 20, 12, 13, 12, 12]}, {name:'Journées', rows:jo, w:[17, 17, 20, 15, 15, 11, 30]}, {name:'Journal', rows:jl, w:[17, 22, 24, 60]}, {name:'SMS MoMo', rows:mm, w:[17, 11, 80, 12]}]);
+}
 /* ---------- Programmes ---------- */
 const ROLE = {admin:'Responsable', saisie:'Saisie + Programmes', prog:'Programmes'};
 const PVIEWS = ['programmes', 'prog', 'progForm', 'pdf'];
@@ -1886,7 +1956,7 @@ function recuData(o, fin) {
   const isEvent = (p && p.type === 'evenement') || orig.st === 'evenement' || o.st === 'evenement';
   const items = ((p && p.items) || []).filter(it => String(it.t || '').trim());
   const JJ = p ? joursOf(p) : [];
-  const hist = H.map(x => ({date:x.date, m:cOf(x).paye, cur:x.id === o.id, sp:SP(x), id:x.id})).filter(h => h.m > 0 || h.cur);
+  const hist = H.map(x => ({date:x.date, m:cOf(x).paye, cur:x.id === o.id, sp:SP(x), id:x.id, sa:!!x.sansAvance})).filter(h => h.m > 0 || h.cur);
   return {...i, no:recuNo(o), emis:new Date(fin ? Date.now() : o.date).toLocaleDateString('fr-FR'), code:o.code || o.ref || (orig && orig.code) || '',
     prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, grace, aPrix:du > 0, suppPlus, suppSum, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
     label:o.st === 'reste' ? 'Paiement reçu' : reste > 0 ? 'Avance reçue' : 'Montant payé'};
@@ -1946,12 +2016,13 @@ async function drawDoc(d, fin) {
       let lab = i === 0 ? (n > 1 ? '1re avance' : (d.reste > 0 ? 'Avance' : 'Payé')) : h.sp.on ? 'Après la séance' : (i + 1) + 'e paiement';
       if (fin && i === n - 1 && n > 1) lab = 'Solde';
       if (!fin && h.cur && n > 1) lab = ymd(h.date) === today() ? "Payé aujourd'hui" : 'Ce paiement';
+      if (h.sa && !h.m) { line('Réservation · ' + dd(h.date), 'Aucune avance', !fin && h.cur); return; }
       line(lab + ' · ' + dd(h.date), F_(h.m), !fin && h.cur);
       if (h.sp.on) { sub('dont photos supplémentaires : ' + (h.sp.mode === 'global' ? `${h.sp.n} photos, prix fixé` : `${h.sp.n} × ${fmt(h.sp.pu)} F`) + ' = ' + fmt(h.sp.tot) + ' F'); if (h.sp.mode !== 'global' && h.sp.pn > h.sp.pu) sub(`Prix réduit : ${fmt(h.sp.pu)} F au lieu de ${fmt(h.sp.pn)} F par photo`); if (h.m - h.sp.tot > 0) sub('dont reste de la séance : ' + fmt(h.m - h.sp.tot) + ' F'); }
     });
     if (n > 1) { hr(); line('Total payé', F_(d.paye), true); }
     if (d.grace) line('Geste du studio (offert)', F_(d.grace), true);
-    if (!fin) line('Mode de paiement', d.mode, true);
+    if (!fin && d.paye > 0) line('Mode de paiement', d.mode, true);
   }
   const box = (t1, t2, bg, col) => { y += 36; const bh = 86; g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(pad, y, W - 2 * pad, bh, 16) : g.rect(pad, y, W - 2 * pad, bh); g.fill(); g.fillStyle = col === '#b0102a' ? '#111' : col; g.font = `700 32px ${FF}`; g.fillText(t1, pad + 26, y + 55); g.textAlign = 'right'; g.fillStyle = col; g.font = `700 40px ${FF}`; g.fillText(t2, W - pad - 26, y + 58); g.textAlign = 'left'; y += bh; };
   if (fin) box('Prestation soldée et livrée', 'Terminé ✓', '#e9f5ee', '#1d6b3c');
@@ -2225,6 +2296,20 @@ const A = {
   setCode: async t => { const id = t.dataset.id, c = ($('#nc_' + CSS.escape(id)) || {}).value || ''; if (!/^\d{6}$/.test(c)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } const u = S.users.find(x => x.id === id); const h = await codeHash(u.email, c); await DB.update('users', id, {codeHash:h}); u.codeHash = h; if (u.email === S.me.email) S.me.codeHash = h; await log('Code changé', u.nom); toast('Code changé'); render(); },
   toggleU: async t => { const u = S.users.find(x => x.id === t.dataset.id); await DB.update('users', u.id, {actif:!u.actif}); u.actif = !u.actif; await syncEquipe(); await log(u.actif ? 'Accès rétabli' : 'Accès coupé', u.nom); render(); },
   addU: async () => { const email = $('#nu_email').value.trim().toLowerCase(), nom = $('#nu_nom').value.trim(), role = $('#nu_role').value, code = $('#nu_code').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Adresse Gmail invalide.'); return; } if (!nom) { toast('Indique un nom.'); return; } if (!/^\d{6}$/.test(code)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } if (S.users.some(u => u.email === email)) { toast('Cette adresse est déjà dans l\'équipe.'); return; } const u = {email, nom, role, actif:true, peutValider:$('#nu_peutValider').checked, peutLivrer:$('#nu_peutLivrer').checked, peutCreer:$('#nu_peutCreer').checked, codeHash:await codeHash(email, code)}; await DB.set('users', email, u); S.users.push({...u, id:email}); await syncEquipe(); await log('Personne ajoutée', `${nom} · ${email} · ${ROLE[role]}`); toast('Personne ajoutée'); render(); },
+  xlsSave: async () => { try { const b = buildBackup(); const name = `Sauvegarde PrinceA Studio ${today()}.xlsx`; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); UI.rsSaved = true; UI.lastXls = b; await log('Sauvegarde Excel', name); toast('Sauvegarde téléchargée'); render(); } catch (e) { console.error(e); toast("La sauvegarde n'a pas pu être créée."); } },
+  resetOpen: () => { UI.rs = true; render(); },
+  resetNo: () => { UI.rs = false; render(); },
+  resetGo: async () => { if (!admin()) return;
+    if (!UI.rsSaved && !($('#rs_sans') || {}).checked) { toast('Télécharge d\'abord la sauvegarde, ou coche « Je ne veux pas de sauvegarde ».'); return; }
+    if (String(($('#rs_mot') || {}).value || '').trim().toUpperCase() !== 'EFFACER') { toast('Écris EFFACER pour confirmer.'); return; }
+    if (!confirm('Dernière vérification : tout effacer maintenant ? Cette action ne peut pas être annulée.')) return;
+    toast('Effacement en cours…');
+    try { let n = 0;
+      for (const c of ['ops', 'progs', 'journees', 'inbox', 'journal', 'compteurs']) { const ids = (await DB.all(c)).map(x => x.id); n += ids.length; await DB.delAll(c, ids); }
+      const resetAt = nowISO(); await DB.set('params', 'general', {...S.params, resetAt, resetPar:S.me.nom}); S.params.resetAt = resetAt; LS.set('pf_resetAt', resetAt);
+      await cacheClear().catch(() => {}); S.ops = []; S.progs = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.journal = []; SYNC.last = {};
+      await log('Remise à zéro', `${n} éléments effacés par ${S.me.nom}`); UI.rs = false; UI.rsSaved = false; S.view = 'jour'; toast('Tout est effacé. Tu repars de zéro.'); render(); scrollTo(0, 0);
+    } catch (e) { console.error(e); toast(String(e.code || e.message || e).includes('permission') ? "Firebase refuse l'effacement : publie d'abord les nouvelles règles (version 1.14.6)." : "L'effacement s'est arrêté. Réessaie."); } },
   saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil}; await DB.set('params', 'general', p); S.params = p; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo`); toast('Réglages enregistrés'); render(); },
   addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); render(); },
   delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); render(); },
