@@ -91,11 +91,22 @@ raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes d
 réclamations, tirer pour actualiser · 1.14.2 détail du reste corrigé · 1.14.3 grâce + pointage du soir
 (autre conversation) · 1.14.4/1.14.5 microfinance (effet sur tous les comptes, argent sécurisé) ·
 1.14.6 réservation sans avance, sauvegarde Excel, remise à zéro (règles Firebase mises à jour).
+1.15.0 audit complet (branche de travail, mise en ligne après accord de Prince) : anti double appui, réglages qui gardent
+`resetAt` (+ vérification toutes les 5 min), prélèvements jamais plus grands que l'argent reçu et reportés au paiement suivant
+(`prelevReport`, `c.prelevManque`, aussi pour la réservation sans avance), frais MoMo avancés rendus au Studio (`fraisRemb`),
+« 25.000 » = 25000, dépenses possibles depuis les enveloppes prélèvements / frais (+ `fraisMomo` d'une dépense), paiement des
+programmes par dossier (`paieOf`), avances des clients (trop-payé) signalées, journée au même numéro sur tous les téléphones
+(`J-AAAA-MM-JJ`, jour de travail qui commence à 5 h), code de reçu donné au retour du réseau (`codeAttente`, `fixCodes`),
+livraison qui demande `peutLivrer` et un travail validé, programme remis « à payer » quand son paiement est annulé,
+conflit d'équipe vérifié à l'enregistrement, clé du raccourci effacée des SMS reçus, créances calculées une fois par affichage,
+`sw.js` (ouverture sans réseau, réseau d'abord), reçu à hauteur variable et un seul numéro (code PA). Règles Firebase 1.15.0
+nécessaires (code donné après coup, compteur qui ne descend pas, équipe technique limitée à son travail, grâce réservée à Prince).
+Le solde de départ du 1er pointage reste dans « Écarts à imputer » (choix de Prince).
 
 ## À faire / en attente
-- **Audit complet** demandé par Prince : cohérence des calculs (répartition, créances, soldes, prélèvements),
-  sécurité des règles, performance (fichier de 280 Ko), bugs, simplicité pour l'équipe. Présenter d'abord la
-  liste des constats par priorité, puis corriger après accord.
+- Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
+  (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
+  lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
 - Raccourci MoMo iPhone : mis de côté pour l'instant par Prince ; Canal Box (SMS à ajouter quand Prince envoie
   une capture).

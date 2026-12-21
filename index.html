@@ -146,13 +146,14 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.14.6";
+const VERSION = "1.15.0";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const num = v => { const n = parseFloat(String(v ?? '').replace(/[\s  ]/g,'').replace(',','.')); return isFinite(n) ? n : 0; };
-const fmt = n => Math.round(n || 0).toLocaleString('fr-FR');
+// « 25.000 », « 25,000 », « 1.250.000 » ou « 25 000 » = 25000 (séparateur des milliers) ; « 2,5 » = 2.5.
+const num = v => { let s = String(v ?? '').replace(/[\s  ]/g,''); if (typeof v === 'string' && /^-?\d{1,3}([.,]\d{3})+$/.test(s)) s = s.replace(/[.,]/g, ''); const n = parseFloat(s.replace(',','.')); return isFinite(n) ? n : 0; };
+const fmt = n => Math.round(num(n)).toLocaleString('fr-FR');
 const F_ = n => fmt(n) + ' F';
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const nowISO = () => new Date().toISOString();
@@ -175,6 +176,8 @@ const RES = ['studio','dettes','materiel','personnel'];
 const BK = {prelev:'Prélèvements (abonnements…)', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel', frais:'Enveloppe frais de retrait', ecart:'Écarts de caisse à imputer'};
 const ST = {prestation:'Nouvelle prestation', reste:'Paiement de reste / après séance', evenement:'Événement', simple:'Entrée simple (pas un client)', reprise:"Créance d'avant l'appli (aucun argent reçu)", remise:'Grâce accordée (créance effacée)'};
 const AFF = {auto:'Automatique', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel'};
+// Une dépense peut aussi sortir des deux enveloppes (abonnements, internet… / frais de retrait MoMo).
+const AFF_DEP = {...AFF, prelev:'Enveloppe prélèvements', frais:'Enveloppe frais de retrait'};
 
 /* ---------- état ---------- */
 let DB, AUTH;
@@ -247,7 +250,7 @@ function repartir(net, aff) {
   return r;
 }
 function calc(o) {
-  const c = {montant:0, frais:0, prelevPhotos:0, prelev:0, net:0, rep:{prelev:0, studio:0, dettes:0, materiel:0, personnel:0, frais:0, ecart:0}, flux:{}, du:0, paye:0};
+  const c = {v:2, montant:0, frais:0, prelevPhotos:0, prelevReport:0, prelevManque:0, fraisRemb:0, prelev:0, net:0, rep:{prelev:0, studio:0, dettes:0, materiel:0, personnel:0, frais:0, ecart:0}, flux:{}, du:0, paye:0};
   const add = (k, v) => c.flux[k] = (c.flux[k] || 0) + v;
   if (o.type === 'entree') {
     if (o.st === 'reprise') { c.du = num(o.prix); return c; }
@@ -256,10 +259,23 @@ function calc(o) {
     const recu = sa ? 0 : num(o.recu), frais = sa || o.compte === 'Caisse' ? 0 : num(o.frais);
     c.frais = frais;
     c.montant = (frais && o.fraisMode === 'inclus') ? recu - frais : recu;
-    c.prelevPhotos = o.st === 'simple' || sa ? 0 : num(o.photos) * num(P().parPhoto);
-    c.prelev = c.prelevPhotos + (sa ? 0 : num(o.manuel));
+    // Prélèvements : jamais plus que l'argent reçu. Ce qui n'a pas pu être prélevé (réservation sans avance,
+    // avance trop petite) est reporté sur le paiement suivant du client (champ prelevReport, calculé à la saisie).
+    const ph = o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto);
+    if (sa) c.prelevManque = ph;
+    else {
+      let cap = Math.max(0, c.montant);
+      const take = v => { const t = Math.min(Math.max(0, num(v)), cap); cap -= t; return t; };
+      c.prelevPhotos = take(ph);
+      c.prelevReport = take(o.prelevReport);
+      c.prelev = c.prelevPhotos + c.prelevReport + take(o.manuel);
+      c.prelevManque = ph - c.prelevPhotos;
+      // Frais MoMo avancés par le Studio (mode « ajouter au reste dû ») : remboursés au Studio en entier.
+      c.fraisRemb = take(o.fraisRemb);
+    }
     c.net = c.montant - c.prelev;
-    Object.assign(c.rep, repartir(c.net, o.aff));
+    Object.assign(c.rep, repartir(c.net - c.fraisRemb, o.aff));
+    c.rep.studio += c.fraisRemb;
     c.rep.prelev = c.prelev;
     if (frais) { c.rep.frais = frais; if (o.fraisMode !== 'inclus') c.rep.studio -= frais; }
     if (!sa) add(o.compte, recu);
@@ -268,9 +284,12 @@ function calc(o) {
     if (o.st === 'reste') c.du += SP(o).tot;
     c.paye = (o.st === 'simple' || (o.st === 'evenement' && !num(o.prix))) ? 0 : c.montant;
   } else if (o.type === 'depense') {
-    const m = num(o.montant); c.montant = m; c.net = -m;
+    const m = num(o.montant), fm = Math.min(m, num(o.fraisMomo)), r0 = m - fm; c.montant = m; c.net = -m;
     if (o.aff === 'multi') { const pa = partsOf(o); for (const k of RES) c.rep[k] = -num(pa[k]); }
-    else Object.assign(c.rep, repartir(-m, o.aff || 'studio'));
+    else if (o.aff === 'prelev' || o.aff === 'frais') c.rep[o.aff] = -r0;
+    else Object.assign(c.rep, repartir(-r0, o.aff || 'studio'));
+    // Frais MoMo de l'opération (retrait, paiement…) : pris sur l'enveloppe frais de retrait.
+    if (fm) c.rep.frais -= fm;
     add(o.compte, -m);
   } else if (o.type === 'transfert') {
     const m = num(o.montant), f = num(o.frais); c.montant = m; c.frais = f;
@@ -283,6 +302,22 @@ function calc(o) {
   return c;
 }
 const cOf = o => o.c || calc(o);
+// Ce que le client doit encore à nos enveloppes : prélèvement photos pas encore fait, frais MoMo avancés par le Studio.
+function enAttente(client, exceptId) {
+  const k = ckey(client || ''); let pr = 0, fr = 0; if (!String(client || '').trim()) return {pr, fr};
+  for (const o of valid()) {
+    if (o.type !== 'entree' || o.id === exceptId || !o.client || ckey(o.client) !== k) continue;
+    const c = cOf(o);
+    pr += (c.prelevManque != null ? num(c.prelevManque) : (o.sansAvance ? num(o.photos) * num(P().parPhoto) : 0)) - num(c.prelevReport);
+    if (c.v === 2) fr += (o.fraisMode === 'reste' ? num(c.frais) : 0) - num(c.fraisRemb);
+  }
+  return {pr:Math.max(0, pr), fr:Math.max(0, fr)};
+}
+function setReports(o) {
+  const non = o.type !== 'entree' || ['simple', 'reprise', 'remise'].includes(o.st) || (o.sansAvance && ['prestation', 'evenement'].includes(o.st));
+  const a = non ? {pr:0, fr:0} : enAttente(o.client, o.editingId);
+  o.prelevReport = a.pr; o.fraisRemb = a.fr; return o;
+}
 const SP = o => {
   if (o.sp_on !== undefined) { const on = !!o.sp_on, mode = o.sp_mode || 'unit', n = num(o.sp_n), pu = num(o.sp_pu), pn = num(o.sp_pn); return {on, n, mode, pu, pn, tot:on ? (mode === 'global' ? num(o.sp_tot) : n * pu) : 0}; }
   return {on:!!num(o.suppTotal), n:num(o.suppN), mode:o.suppMode || 'unit', pu:num(o.suppPU), pn:num(o.suppPN), tot:num(o.suppTotal)};
@@ -301,12 +336,16 @@ function prorata(m, sel) {
 }
 const prestaOf = o => o.prestation === '__autre' ? String(o.prestaAutre || '').trim() : (o.prestation || '');
 const needsCode = o => o.type === 'entree' && (o.st === 'prestation' || o.st === 'reprise' || (o.st === 'evenement' && num(o.prix) > 0));
-function nextCode() { const y = new Date().getFullYear(), pre = `PA-${y}-`; let n = 0; for (const o of S.ops) if (o.code && o.code.startsWith(pre)) n = Math.max(n, parseInt(o.code.slice(pre.length), 10) || 0); return pre + String(n + 1).padStart(4, '0'); }
+// Les codes PA-année-0001 viennent du compteur Firebase. Sans réseau : pas de code tout de suite (il serait peut-être en double),
+// il est donné au retour du réseau par fixCodes().
 const findCode = c => { const x = String(c || '').trim().toUpperCase(); return x ? S.ops.find(o => o.code && o.code.toUpperCase() === x && o.statut !== 'annulee') : null; };
-const AFFL = o => o.aff === 'multi' ? Object.entries(partsOf(o)).map(([k, v]) => `${BK[k]} ${fmt(v)}`).join(' + ') : (AFF[o.aff] || 'Studio');
+const AFFL = o => (o.aff === 'multi' ? Object.entries(partsOf(o)).map(([k, v]) => `${BK[k]} ${fmt(v)}`).join(' + ') : (AFF_DEP[o.aff] || 'Studio')) + (o.type === 'depense' && num(o.fraisMomo) ? ` + frais MoMo ${fmt(o.fraisMomo)} (enveloppe frais)` : '');
 function sumRep(ops) { const r = {}; for (const k in BK) r[k] = 0; for (const o of ops) { const c = cOf(o); for (const k in c.rep) r[k] += c.rep[k]; } return r; }
 function soldes(ops = valid()) { const r = {}; for (const k of COMPTES) r[k] = 0; for (const o of ops) { const c = cOf(o); for (const k in c.flux) r[k] = (r[k] || 0) + c.flux[k]; } return r; }
+// Calculé une seule fois par affichage (mémoire vidée à chaque rendu, saisie ou synchronisation).
+let CRC = null, CRM = null; const crInval = () => { CRC = null; CRM = null; };
 function creances() {
+  if (CRC) return CRC;
   const m = new Map();
   for (const o of valid()) {
     if (o.type !== 'entree' || !o.client || o.st === 'simple') continue;
@@ -317,9 +356,12 @@ function creances() {
     if (o.date > e.last) e.last = o.date;
     m.set(k, e);
   }
-  return [...m.values()].map(e => ({...e, reste:Math.max(0, e.du - e.paye)}));
+  CRC = [...m.values()].map(e => ({...e, reste:Math.max(0, e.du - e.paye), avoir:Math.max(0, e.paye - e.du)}));
+  CRM = new Map(CRC.map(e => [ckey(e.nom), e]));
+  return CRC;
 }
-const resteDe = nom => (creances().find(e => ckey(e.nom) === ckey(nom)) || {reste:0}).reste;
+const credOf = nom => { creances(); return CRM.get(ckey(nom || '')) || null; };
+const resteDe = nom => (credOf(nom) || {reste:0}).reste;
 
 /* ---------- hors connexion ---------- */
 S.online = navigator.onLine;
@@ -350,7 +392,10 @@ async function syncColl(c) {
   }
   const docs = await DB.since(c, Math.max(0, SYNC.last[c] - 2000));
   if (c === 'inbox') docs.push(...(await DB.where('inbox', 'nouveau', true).catch(() => [])));
+  // La clé secrète du raccourci iPhone n'est jamais gardée : on l'efface du SMS dès qu'il arrive.
   ch += merge(c, docs);
+  // La clé secrète du raccourci iPhone n'est jamais gardée : on l'efface du SMS dès qu'il arrive.
+  if (c === 'inbox') for (const d of S.inboxAll) if (d.cle) { delete d.cle; ch++; if (staff()) DB.update('inbox', d.id, {cle:''}).catch(e => console.warn(e)); }
   SYNC.last[c] = Math.max(SYNC.last[c], ...docs.map(x => num(x.maj)));
   if (c === 'inbox') S.inbox = S.inboxAll.filter(x => !x.statut);
   if (ch) await cachePut(c, {docs:S[COLL[c]], last:SYNC.last[c]});
@@ -361,18 +406,41 @@ async function syncAll(bg) {
   if (SYNC.busy) return SYNC.busy;
   SYNC.busy = (async () => {
     let ch = 0;
+    if (await resetCheck()) return 0;
     try { for (const c of staff() ? ['ops', 'journees', 'inbox', 'progs'] : ['progs']) ch += await syncColl(c); } catch (e) { console.warn('sync', e); }
+    crInval();
     try { ch += await autoTri(); } catch (e) { console.warn('tri', e); }
     try { ch += await syncPaie(); } catch (e) { console.warn('paie', e); }
+    try { ch += await fixCodes(); } catch (e) { console.warn('codes', e); }
     if (bg && ch && S.phase === 'app' && !['saisir', 'progForm'].includes(S.view) && !(UI.rv && UI.rv.edit) && !document.activeElement.matches('input,textarea,select')) render();
     return ch;
   })();
   try { return await SYNC.busy; } finally { SYNC.busy = null; }
 }
+// Remise à zéro faite sur un autre téléphone : on vide la mémoire et on recharge (vérifié toutes les 5 minutes au plus).
+let RESET_T = 0;
+async function resetCheck() {
+  if (!staff() || Date.now() - RESET_T < 5 * 60000 || S.online === false) return false;
+  RESET_T = Date.now();
+  try { const g = await DB.get('params', 'general'); const r = g && g.resetAt;
+    if (r && r !== S.params.resetAt && r !== LS.get('pf_resetAt', '')) { LS.set('pf_resetAt', r); await cacheClear().catch(() => {}); toast('Prince a remis les données à zéro : rechargement…'); setTimeout(() => location.reload(), 1200); return true; }
+  } catch (e) { console.warn(e); }
+  return false;
+}
+async function fixCodes() {
+  if (!staff() || S.online === false) return 0; let ch = 0;
+  for (const o of S.ops.filter(x => x.codeAttente && !x.code && x.statut !== 'annulee' && x.par === S.me.email)) {
+    const code = await codeSuivant(); if (!code) break;
+    await DB.update('ops', o.id, {code, codeAttente:false}); Object.assign(o, {code, codeAttente:false}); ch++;
+    const p = S.progs.find(x => x.opId === o.id); if (p && !p.code) { await DB.update('progs', p.id, {code}).catch(e => console.warn(e)); p.code = code; }
+    await log('Code du reçu attribué', `${o.client} · ${code} (saisi sans réseau)`);
+  }
+  return ch;
+}
 async function codeSuivant() {
   const y = new Date().getFullYear(), pre = `PA-${y}-`; let floor = 0;
   for (const o of S.ops) if (o.code && o.code.startsWith(pre)) floor = Math.max(floor, parseInt(o.code.slice(pre.length), 10) || 0);
-  try { if (S.online === false) throw 'hors connexion'; return pre + String(await Promise.race([DB.nextNum('code-' + y, floor), new Promise((ok, ko) => setTimeout(() => ko('délai'), 5000))])).padStart(4, '0'); } catch (e) { console.warn(e); return nextCode(); }
+  try { if (S.online === false) throw 'hors connexion'; return pre + String(await Promise.race([DB.nextNum('code-' + y, floor), new Promise((ok, ko) => setTimeout(() => ko('délai'), 5000))])).padStart(4, '0'); } catch (e) { console.warn(e); return null; }
 }
 
 /* ---------- journal & journées ---------- */
@@ -382,7 +450,15 @@ async function log(action, detail = '') {
 }
 async function ensureJ() {
   let j = curJ(); if (j) return j;
-  j = {id:uid(), debut:nowISO(), statut:'ouverte', ouvertePar:S.me.nom};
+  // Même numéro de journée sur tous les téléphones (date du jour de travail, qui commence à 5 h) :
+  // deux téléphones qui ouvrent la journée en même temps, même sans réseau, tombent sur la même.
+  const id0 = 'J-' + ymd(Date.now() - 5 * 3600e3);
+  // Sans réseau, on garde un numéro à part : sinon l'envoi plus tard pourrait écraser une journée déjà clôturée.
+  let vu = false;
+  if (S.online !== false) { const r = await Promise.race([DB.get('journees', id0).then(x => { vu = true; return x; }).catch(() => null), new Promise(ok => setTimeout(() => ok(null), 4000))]);
+    if (r) { const i = S.journees.findIndex(x => x.id === r.id); if (i < 0) S.journees.push(r); else Object.assign(S.journees[i], r); if (r.statut === 'ouverte') return S.journees.find(x => x.id === r.id); } }
+  const deja = S.journees.find(x => x.id === id0);
+  j = {id:deja || !vu ? id0 + '-' + uid().slice(-4) : id0, debut:nowISO(), statut:'ouverte', ouvertePar:S.me.nom};
   await DB.add('journees', j); S.journees.push(j); await log('Journée ouverte', dL(j.debut));
   return j;
 }
@@ -535,6 +611,7 @@ const ICON = {
 
 /* ---------- rendu ---------- */
 function render() {
+  crInval();
   const a = $('#app');
   if (S.phase === 'loading') { a.innerHTML = `<div class="login"><div class="lcard"><img alt="PrinceA Studio" src="${LOGO_B}"><p class="lnote">Chargement…</p></div></div>`; return; }
   if (S.phase === 'login') { a.innerHTML = vLogin(); return; }
@@ -671,17 +748,18 @@ function jourStats(ops) {
     if (o.type === 'entree' && o.st !== 'reprise') { if (o.compte === 'Caisse') esp += num(o.recu); else momo += num(o.recu); if (o.st === 'reste') restes += num(o.recu); }
     if (o.type === 'depense') sorties += num(o.montant);
   }
-  const rep = sumRep(v); let ph = 0, nb = 0, man = 0;
-  for (const o of v) if (o.type === 'entree') { const c = cOf(o); ph += c.prelevPhotos; man += c.prelev - c.prelevPhotos; if (c.prelevPhotos) nb += num(o.photos); }
-  rep.prelevPh = ph; rep.prelevNb = nb; rep.prelevMan = man;
+  const rep = sumRep(v); let ph = 0, nb = 0, man = 0, rp = 0;
+  for (const o of v) if (o.type === 'entree') { const c = cOf(o); ph += c.prelevPhotos; rp += num(c.prelevReport); man += c.prelev - c.prelevPhotos - num(c.prelevReport); if (c.prelevPhotos) nb += num(o.photos); }
+  rep.prelevPh = ph; rep.prelevNb = nb; rep.prelevMan = man; rep.prelevRep = rp;
   return {momo, esp, sorties, restes, nb:v.length, rep};
 }
 function aDeposer(rep) {
   return `<div class="card"><h2>Répartition du jour · à déposer</h2>
     ${RES.map(k => `<div class="l"><span>${BK[k]} · ${P().pct[k]} %</span><span class="n">${fmt(rep[k])}</span></div>`).join('')}
     <div class="l"><span>Prélèvement photos${rep.prelevNb ? ` · ${rep.prelevNb} photo${rep.prelevNb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F` : ''}</span><span class="n">${fmt(rep.prelevPh || 0)}</span></div>
+    ${rep.prelevRep ? `<div class="l"><span>Prélèvement reporté (paiement précédent)</span><span class="n">${fmt(rep.prelevRep)}</span></div>` : ''}
     <div class="l"><span>Prélèvement manuel</span><span class="n">${fmt(rep.prelevMan || 0)}</span></div>
-    ${rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) ? `<div class="l"><span>Payé avec l'enveloppe prélèvements</span><span class="n neg">${fmt(rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0))}</span></div>` : ''}
+    ${rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) - (rep.prelevRep || 0) ? `<div class="l"><span>Payé avec l'enveloppe prélèvements</span><span class="n neg">${fmt(rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) - (rep.prelevRep || 0))}</span></div>` : ''}
     <div class="l"><span>Enveloppe frais de retrait</span><span class="n">${fmt(rep.frais)}</span></div>
     <div class="note" style="margin-top:6px">Les deux prélèvements vont dans la même enveloppe (abonnements, internet…). Calculé sur les opérations validées de la journée, dépenses déduites.</div></div>`;
 }
@@ -787,7 +865,8 @@ function fDepense() {
   <label class="fld">Nom (qui a fait la dépense, ou pour qui)<input id="nom" value="${esc(F.nom || '')}" placeholder="ex. Studio, Monsieur Prince…"></label></div>
   <div class="grid2"><label class="fld">Montant<input id="montant" inputmode="numeric" value="${esc(F.montant)}"></label>
   <label class="fld">Payé depuis<select id="compte">${COMPTES.map(c => opt(c, c, F.compte)).join('')}</select></label></div>
-  <div><span class="lab">Sort de quelle réserve ?</span><div class="seg">${Object.entries(AFF).map(([k, l]) => radio('aff', k, k === 'auto' ? 'Automatique (réparti)' : l, F.aff)).join('')}${radio('aff', 'multi', 'Plusieurs réserves', F.aff)}</div></div>
+  <label class="fld" data-dmomo>Dont frais MoMo (optionnel, pris sur l'enveloppe frais de retrait)<input id="fraisMomo" inputmode="numeric" value="${esc(F.fraisMomo || '')}" placeholder="ex. 125"></label>
+  <div><span class="lab">Sort de quelle réserve ?</span><div class="seg">${Object.entries(AFF_DEP).map(([k, l]) => radio('aff', k, k === 'auto' ? 'Automatique (réparti)' : l, F.aff)).join('')}${radio('aff', 'multi', 'Plusieurs réserves', F.aff)}</div><p class="note" style="margin:4px 0 0">Enveloppe prélèvements : abonnements, internet, forfaits. Enveloppe frais : frais MoMo payés par le studio.</p></div>
   <div id="multiW" class="stack" style="gap:8px" ${F.aff === 'multi' ? '' : 'hidden'}><span class="lab" style="margin:0">Coche les réserves : l'appli partage selon leurs pourcentages, tu peux corriger chaque montant.</span>
     ${RES.map(k => `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,140px);gap:10px;align-items:center"><label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="m_${k}" ${F['m_' + k] ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> ${BK[k]} · ${P().pct[k]} %</label><input id="pt_${k}" inputmode="numeric" value="${esc(F['pt_' + k] || '')}" aria-label="Montant ${BK[k]}"></div>`).join('')}
     <div id="multiInfo"></div></div>
@@ -845,12 +924,16 @@ function refreshForm() {
   }
   if (F.type === 'depense') {
     const mw = $('#multiW'); if (mw) mw.hidden = F.aff !== 'multi';
+    const dm = f.querySelector('[data-dmomo]'); if (dm) dm.hidden = F.compte === 'Caisse' || F.compte === 'Microfinance';
+    if (F.compte === 'Caisse' || F.compte === 'Microfinance') F.fraisMomo = '';
+    const base = num(F.montant) - Math.min(num(F.montant), num(F.fraisMomo));
     if (F.aff === 'multi') {
-      if (!F.touched.parts) { const pr = prorata(num(F.montant), Object.fromEntries(RES.map(k => [k, F['m_' + k]]))); for (const k of RES) { F['pt_' + k] = F['m_' + k] && pr[k] != null ? String(pr[k]) : ''; const el = $('#pt_' + k); if (el && document.activeElement !== el) el.value = F['pt_' + k]; } }
+      if (!F.touched.parts) { const pr = prorata(base, Object.fromEntries(RES.map(k => [k, F['m_' + k]]))); for (const k of RES) { F['pt_' + k] = F['m_' + k] && pr[k] != null ? String(pr[k]) : ''; const el = $('#pt_' + k); if (el && document.activeElement !== el) el.value = F['pt_' + k]; } }
       const tot = RES.reduce((s, k) => s + (F['m_' + k] ? num(F['pt_' + k]) : 0), 0);
-      $('#multiInfo').innerHTML = `<div class="l tot"><span>Total des réserves</span><span class="n ${tot === num(F.montant) ? 'ok' : 'neg'}">${fmt(tot)} / ${fmt(F.montant)} ${tot === num(F.montant) ? '✓' : ''}</span></div>`;
+      $('#multiInfo').innerHTML = `<div class="l tot"><span>Total des réserves</span><span class="n ${tot === base ? 'ok' : 'neg'}">${fmt(tot)} / ${fmt(base)} ${tot === base ? '✓' : ''}</span></div>`;
     }
   }
+  setReports(F);
   $('#calc').innerHTML = calcHTML(F);
 }
 function calcHTML(o) {
@@ -866,7 +949,11 @@ function calcHTML(o) {
       <div class="l"><span>Montant reçu</span><span class="n">${fmt(o.recu)}</span></div>
       ${c.frais && o.fraisMode === 'inclus' ? `<div class="l"><span>− Frais de retrait (mis de côté)</span><span class="n">${fmt(c.frais)}</span></div><div class="l"><span>Base de calcul</span><span class="n">${fmt(c.montant)}</span></div>` : ''}
       <div class="l"><span>− Prélèvement photos (${num(o.photos)} × ${fmt(P().parPhoto)})</span><span class="n">${fmt(c.prelevPhotos)}</span></div>
-      <div class="l"><span>− Prélèvement manuel</span><span class="n">${fmt(o.manuel)}</span></div>
+      ${c.prelevReport ? `<div class="l"><span>− Prélèvement reporté (pas fait sur un paiement précédent)</span><span class="n">${fmt(c.prelevReport)}</span></div>` : ''}
+      <div class="l"><span>− Prélèvement manuel</span><span class="n">${fmt(c.prelev - c.prelevPhotos - c.prelevReport)}</span></div>
+      ${(() => { const sa = !!o.sansAvance && ['prestation', 'evenement'].includes(o.st); const reste = sa ? c.prelevManque : c.prelevManque + Math.max(0, num(o.prelevReport) - c.prelevReport); const manM = sa ? 0 : Math.max(0, num(o.manuel) - (c.prelev - c.prelevPhotos - c.prelevReport));
+        return (reste ? `<div class="info" style="margin:6px 0;background:var(--ambbg);color:var(--amb)">${sa ? 'Rien n\'est reçu aujourd\'hui' : 'Le montant reçu ne suffit pas pour tout prélever'} : ${F_(reste)} de prélèvement photos seront pris sur le prochain paiement de ce client.</div>` : '') + (manM ? `<div class="note">Prélèvement manuel réduit de ${F_(manM)} : il ne peut pas dépasser l'argent reçu.</div>` : ''); })()}
+      ${c.fraisRemb ? `<div class="l"><span>Frais MoMo avancés par le Studio, rendus au Studio</span><span class="n">${fmt(c.fraisRemb)}</span></div>` : ''}
       <div class="l tot" style="font-size:17px;background:var(--sf);margin:8px -8px 0;padding:10px 8px;border-radius:10px;border:1px solid var(--line)"><span>Reste à répartir</span><span class="n">${F_(c.net)}</span></div>
       ${c.net < 0 ? `<div class="warn">Les prélèvements dépassent le montant reçu. Vérifie le nombre de photos et le prélèvement manuel.</div>` : ''}
       <div style="margin-top:8px">${repL}</div>
@@ -874,9 +961,10 @@ function calcHTML(o) {
       <div class="l tot"><span>Total réparti</span><span class="n ${sumR === c.net ? 'ok' : 'neg'}">${fmt(sumR)} ${sumR === c.net ? '✓' : '≠ net'}</span></div>
       ${o.st !== 'simple' && (o.st !== 'evenement' || num(o.prix)) ? `<div class="l" style="margin-top:8px"><span>Reste à payer par le client</span><span class="n ${apres ? 'neg' : 'ok'}">${F_(apres)}</span></div>` : ''}
       ${o.st === 'reste' ? `<div class="note">Reste avant ce paiement : ${F_(avant)}</div>` : ''}
+      ${(() => { if (dejaCompte || o.st === 'simple' || (o.st === 'evenement' && !num(o.prix)) || !o.client) return ''; const e = credOf(o.client), trop = c.paye - c.du - (e ? e.reste - e.avoir : 0); return trop > 0 ? `<div class="warn" style="margin-top:6px">Le client paie ${F_(trop)} de plus que ce qu'il doit. Vérifie le montant : sinon ce surplus sera gardé comme avance en sa faveur (visible dans Créances).</div>` : ''; })()}
       <p class="note">Arrondi au ${fmt(P().arrondi)} le plus proche pour Dettes, Matériel et Personnel ; le Studio prend le reste.</p>`;
   }
-  if (o.type === 'depense') return `<h2>Effet de la dépense</h2><div class="l"><span>${esc(o.compte)}</span><span class="n neg">− ${fmt(o.montant)}</span></div><div style="margin-top:8px">${repL}</div>${soldesAA(o)}`;
+  if (o.type === 'depense') return `<h2>Effet de la dépense</h2><div class="l"><span>${esc(o.compte)}</span><span class="n neg">− ${fmt(o.montant)}</span></div><div style="margin-top:8px">${repL}</div>${o.aff === 'prelev' || o.aff === 'frais' ? `<div class="l"><span>${BK[o.aff]}</span><span class="n neg">${fmt(c.rep[o.aff])}</span></div>` : ''}${c.rep.frais && o.aff !== 'frais' ? `<div class="l"><span>Frais MoMo · enveloppe frais de retrait</span><span class="n neg">${fmt(c.rep.frais)}</span></div>` : ''}${soldesAA(o)}`;
   const ff = num(o.frais);
   return `<h2>Effet du transfert</h2><div class="l"><span>${esc(o.de)}</span><span class="n neg">− ${fmt(num(o.montant) + ff)}</span></div><div class="l"><span>${esc(o.vers)}</span><span class="n">+ ${fmt(o.montant)}</span></div>${ff ? `<div class="l"><span>Frais pris dans l'enveloppe frais de retrait</span><span class="n">${fmt(ff)}</span></div>` : ''}<p class="note">Les entrées et les statistiques ne bougent pas.</p>${soldesAA(o)}`;
 }
@@ -903,7 +991,8 @@ function checkForm() {
       const ks = RES.filter(k => o['m_' + k]);
       if (ks.length < 2) return 'Coche au moins deux réserves (sinon choisis une seule réserve).';
       const tot = ks.reduce((s, k) => s + num(o['pt_' + k]), 0);
-      if (tot !== num(o.montant)) return `Le total des réserves (${fmt(tot)}) doit être égal au montant (${fmt(o.montant)}).`;
+      const b = num(o.montant) - Math.min(num(o.montant), num(o.fraisMomo));
+      if (tot !== b) return `Le total des réserves (${fmt(tot)}) doit être égal au montant${num(o.fraisMomo) ? ' sans les frais MoMo' : ''} (${fmt(b)}).`;
     }
   } else {
     if (o.de === o.vers) return 'Choisis deux comptes différents.';
@@ -913,10 +1002,10 @@ function checkForm() {
   return '';
 }
 function vVerif() {
-  const o = F, c = calc(o);
+  const o = setReports(F), c = calc(o);
   const L = (a, b) => b === '' || b == null ? '' : `<div class="l"><span class="note">${a}</span><span style="text-align:right;font-weight:500">${b}</span></div>`;
   let det = '';
-  if (o.type === 'entree') det = (SP(o).on ? L('Photos supplémentaires', suppTxt(o)) : '') + L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos + ${fmt(o.manuel)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
+  if (o.type === 'entree') det = (SP(o).on ? L('Photos supplémentaires', suppTxt(o)) : '') + L('Opération', ST[o.st]) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : S.online === false ? 'donné au retour du réseau' : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '') + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st !== 'reprise' ? L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos${c.prelevReport ? ' + ' + fmt(c.prelevReport) + ' reporté' : ''} + ${fmt(c.prelev - c.prelevPhotos - c.prelevReport)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]) : '');
   else if (o.type === 'depense') det = L('Motif', esc(o.motif)) + L('Nom', esc(o.nom || '')) + L('Montant', F_(o.montant)) + L('Payé depuis', esc(o.compte)) + L('Réserve', esc(AFFL(o)));
   else det = L('De', esc(o.de)) + L('Vers', esc(o.vers)) + L('Montant', F_(o.montant)) + L('Frais', F_(o.frais));
   const hom = o.type === 'entree' && o.client && o.tel && o.st !== 'reste' ? creances().find(e => ckey(e.nom) === ckey(o.client) && e.tels.size && !e.tels.has((phone(o.tel) || {}).e)) : null;
@@ -928,18 +1017,24 @@ function vVerif() {
     <p class="note">Une fois validée, l'opération est verrouillée et compte dans les réserves. Seul Prince peut l'annuler.</p></div>
   <div class="calc">${calcHTML(o)}</div></div>`;
 }
+let SAVING = false;
 async function saveOp(statut, direct) {
+  if (SAVING) return;
   if (statut === 'validee' && !direct && !($('#chk') || {}).checked) { toast('Coche « J\'ai vérifié » avant de valider.'); return; }
+  SAVING = true; try { return await saveOpRun(statut); } finally { SAVING = false; }
+}
+async function saveOpRun(statut) {
   const o = F; const base = {type:o.type, note:o.note || ''};
   if (o.type === 'entree') Object.assign(base, {st:o.st, client:String(o.client).trim() || (o.st === 'simple' ? 'Entrée simple' : ''), tel:o.tel || '', wa:o.wa || '', payeur:o.payeur || '', payeurTel:o.payeurTel || '', prestation:prestaOf(o), prix:num(o.prix), ref:o.st === 'reste' ? (o.ref || '') : ''}, (o.st === 'prestation' || o.st === 'evenement') ? {rdvDate:o.rdvDate || '', rdvHeure:o.rdvHeure || ''} : {}, o.st === 'reprise' ? {} : {recu:num(o.recu), compte:o.compte, frais:o.compte !== 'Caisse' ? num(o.frais) : 0, fraisMode:o.fraisMode, photos:o.st === 'simple' ? 0 : num(o.photos), manuel:num(o.manuel), aff:o.aff}, o.st === 'reste' && SP(o).on ? (x => ({suppN:x.n, suppMode:x.mode, suppPU:x.pu, suppPN:x.pn, suppTotal:x.tot}))(SP(o)) : {});
-  else if (o.type === 'depense') Object.assign(base, {motif:String(o.motif).trim(), nom:String(o.nom || '').trim(), montant:num(o.montant), compte:o.compte, aff:o.aff}, o.aff === 'multi' ? {parts:partsOf(o)} : {}, o.perso ? {perso:true} : {});
+  else if (o.type === 'depense') Object.assign(base, {motif:String(o.motif).trim(), nom:String(o.nom || '').trim(), montant:num(o.montant), compte:o.compte, aff:o.aff}, num(o.fraisMomo) && !['Caisse', 'Microfinance'].includes(o.compte) ? {fraisMomo:Math.min(num(o.fraisMomo), num(o.montant))} : {}, o.aff === 'multi' ? {parts:partsOf(o)} : {}, o.perso ? {perso:true} : {});
   else Object.assign(base, {de:o.de, vers:o.vers, montant:num(o.montant), frais:num(o.frais)});
   try { await syncAll(); } catch (e) { console.warn(e); }
   if (o.inboxId && !o.editingId) { const x = await DB.get('inbox', o.inboxId).catch(() => null); if (x && x.statut) { toast(`Ce mouvement MoMo a déjà été ${x.statut === 'ignore' ? 'abandonné' : 'saisi'} par ${x.parNom || x.par || 'quelqu\'un'}. Rien n'a été enregistré en double.`); S.inbox = S.inbox.filter(y => y.id !== o.inboxId); F = null; S.view = 'jour'; render(); return; } }
-  if (needsCode(base)) base.code = o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code) || await codeSuivant();
+  if (needsCode(base)) { const c = (o.code && o.editingId ? o.code : (o.editingId && (S.ops.find(x => x.id === o.editingId) || {}).code)) || await codeSuivant(); if (c) { base.code = c; base.codeAttente = false; } else base.codeAttente = true; }
   if (admin() && o.prestation === '__autre' && o.addListe && base.prestation && !S.prestations.some(p => norm(p.nom) === norm(base.prestation))) { try { const id = await DB.add('prestations', {nom:base.prestation}); S.prestations.push({id, nom:base.prestation}); await log('Prestation ajoutée', base.prestation); } catch (e) { console.warn(e); } }
   { const pid = o.progId || (o.type === 'entree' && o.st === 'reste' ? (progActif(o.client, true) || {}).id : ''); if (pid) base.progId = pid; } if (o.declIdx != null) base.declIdx = o.declIdx;
   if (base.type === 'entree' && o.sansAvance && ['prestation', 'evenement'].includes(o.st)) Object.assign(base, {sansAvance:true, recu:0, frais:0, manuel:0, fraisMode:'absorbe', compte:''});
+  if (base.type === 'entree') { const a = setReports({...base, editingId:o.editingId}); if (a.prelevReport) base.prelevReport = a.prelevReport; if (a.fraisRemb) base.fraisRemb = a.fraisRemb; }
   base.c = calc(base); base.statut = statut;
   if (statut === 'validee') Object.assign(base, {validePar:S.me.nom, valideA:nowISO()});
   try {
@@ -959,7 +1054,7 @@ async function saveOp(statut, direct) {
       try { await DB.update('progs', p.id, patch); Object.assign(p, patch); } catch (e) { console.warn(e); } } }
     const pc = statut === 'validee' && !base.progId ? await autoProg(base, o.editingId || base.id) : false;
     await log(statut === 'validee' ? 'Opération validée' : 'Brouillon enregistré', `${opTitle(base)} · ${o.type === 'entree' ? fmt(base.recu || base.prix) : fmt(base.montant)} F`);
-    toast((statut === 'validee' ? 'Opération validée ✓' : 'Brouillon enregistré') + (base.code ? ' · Code du reçu : ' + base.code : '') + (pc ? ' · Programme créé' : ''));
+    toast((statut === 'validee' ? 'Opération validée ✓' : 'Brouillon enregistré') + (base.code ? ' · Code du reçu : ' + base.code : base.codeAttente ? ' · le code du reçu sera donné au retour du réseau' : '') + (pc ? ' · Programme créé' : ''));
     F = null; S.view = 'jour';
     if (!(statut === 'validee' && await openRecu(o.editingId || base.id))) { render(); scrollTo(0, 0); }
   } catch (e) { console.error(e); toast("Échec de l'enregistrement. Vérifie la connexion."); }
@@ -1007,7 +1102,8 @@ function vCreances() {
       <div class="grid2"><label class="fld">Montant offert (F)<input id="gr_m" inputmode="numeric" value="${e.reste}"></label><label class="fld">Raison<input id="gr_txt" placeholder="ex. geste commercial, client fidèle"></label></div>
       <p class="note">Aucun argent n'entre : la créance baisse de ce montant, les réserves ne changent pas. C'est noté dans le journal, et tu peux l'annuler plus tard depuis la journée.</p>
       <div class="btns"><button class="btn sm p" data-a="graceOk" data-n="${esc(e.nom)}" data-tel="${esc(e.tel)}" data-r="${e.reste}">Confirmer la grâce</button><button class="btn sm g" data-a="graceNo">Annuler</button></div></div>` : ''}`).join('') : '<p class="note">Personne ne doit d\'argent au studio.</p>'}</div>
-  <p class="note">Un paiement de reste ne déclenche pas de prélèvement photos, sauf photos supplémentaires. Le prélèvement manuel reste possible.</p></div>`;
+  ${(A_ => A_.length ? `<div class="card"><h2>Avances en faveur des clients (${A_.length})</h2>${A_.map(e => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(e.nom)}</div><div class="s">A payé plus que ce qu'il devait${e.tel ? ' · ' + esc(telAff(e.tel)) : ''}</div></div><span class="n ok">${fmt(e.avoir)}</span></div>`).join('')}<p class="note">Ce surplus viendra en déduction de sa prochaine prestation. Si c'est une erreur de saisie, fais annuler le paiement et ressaisis-le.</p></div>` : '')(creances().filter(e => e.avoir > 0))}
+  <p class="note">Un paiement de reste ne déclenche pas de prélèvement photos, sauf photos supplémentaires ou prélèvement reporté (réservation sans avance, avance trop petite). Le prélèvement manuel reste possible.</p></div>`;
 }
 
 function cqRes() {
@@ -1021,7 +1117,7 @@ function vClient() {
   const n = UI.cli || '', k = ckey(n), P_ = S.progs.filter(p => ckey(p.client) === k).sort((a, b) => (a.date || '') < (b.date || '') ? 1 : -1), O = S.ops.filter(o => o.type === 'entree' && o.client && ckey(o.client) === k).sort((a, b) => a.date < b.date ? 1 : -1);
   const tel = (O.find(o => o.tel) || P_.find(p => p.tel) || {}).tel || '', r = resteDe(n);
   return `<a href="#" class="note" data-a="nav" data-v="creances">‹ Créances</a><h1 class="t" style="margin-top:8px">${esc(n)}</h1>
-  <div class="stack"><div class="card">${tel ? `<div class="l"><span class="note">Téléphone</span><span>${esc(telAff(tel))}</span></div>` : ''}<div class="l"><span class="note">Reste à payer</span><span class="${r > 0 ? 'neg' : ''}" style="font-weight:700">${r > 0 ? F_(r) : 'À jour ✓'}</span></div>
+  <div class="stack"><div class="card">${tel ? `<div class="l"><span class="note">Téléphone</span><span>${esc(telAff(tel))}</span></div>` : ''}<div class="l"><span class="note">Reste à payer</span><span class="${r > 0 ? 'neg' : ''}" style="font-weight:700">${r > 0 ? F_(r) : 'À jour ✓'}</span></div>${(credOf(n) || {}).avoir ? `<div class="l"><span class="note">Avance en sa faveur (a trop payé)</span><span class="ok" style="font-weight:700">${F_(credOf(n).avoir)}</span></div>` : ''}
     ${r > 0 ? `<div class="btns" style="margin-top:8px"><button class="btn sm d" data-a="new" data-t="entree" data-st="reste">+ Enregistrer un paiement</button></div>` : ''}</div>
   <div class="card"><h2>Programmes (${P_.length})</h2>${P_.map(p => progCard(p, true)).join('') || '<p class="note">Aucun programme.</p>'}</div>
   <div class="card"><h2>Paiements (${O.length})</h2>${O.map(o => opRow(o, true)).join('') || '<p class="note">Aucun paiement.</p>'}</div></div>`;
@@ -1155,7 +1251,7 @@ function eReserves() {
   return `<div class="stack"><div class="kpis">${RES.map(k => `<div class="card kpi"><div class="note">${BK[k]} · ${P().pct[k]} %</div><div class="v ${r[k] < 0 ? 'neg' : ''}">${fmt(r[k])}</div><div class="bar"><i style="width:${Math.max(0, Math.min(100, r[k] / totR * 100))}%;${k === 'studio' ? 'background:var(--ink)' : ''}"></i></div></div>`).join('')}</div>
   <div class="cols"><div class="card"><h2>Autres enveloppes</h2>
     <div class="l"><span>Prélèvements (abonnements, internet…)</span><span class="n">${fmt(r.prelev)}</span></div>
-    ${(() => { const E = valid().filter(o => o.type === 'entree'); let ph = 0, nb = 0, man = 0, nm = 0; for (const o of E) { const c = cOf(o); ph += c.prelevPhotos; nb += c.prelevPhotos ? num(o.photos) : 0; if (c.prelev - c.prelevPhotos) { man += c.prelev - c.prelevPhotos; nm++; } } const dep = r.prelev - ph - man;
+    ${(() => { const E = valid().filter(o => o.type === 'entree'); let ph = 0, nb = 0, man = 0, nm = 0; for (const o of E) { const c = cOf(o); ph += c.prelevPhotos + num(c.prelevReport); nb += c.prelevPhotos ? num(o.photos) : 0; const m = c.prelev - c.prelevPhotos - num(c.prelevReport); if (m) { man += m; nm++; } } const dep = r.prelev - ph - man;
       return `<div class="note" style="margin:-2px 0 8px 12px;line-height:1.6">dont prélèvement photos : <b>${fmt(ph)}</b> (${nb} photo${nb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F)<br>dont prélèvement manuel : <b>${fmt(man)}</b> (${nm} paiement${nm > 1 ? 's' : ''})${dep ? `<br>moins les dépenses payées avec cette enveloppe : <b>${fmt(-dep)}</b>` : ''}</div>`; })()}
     <div class="l"><span>Enveloppe frais de retrait</span><span class="n ${r.frais < 0 ? 'neg' : ''}">${fmt(r.frais)}</span></div>
     <div class="note" style="margin:-2px 0 8px 12px">Frais de retrait mis de côté sur les paiements MoMo des clients, moins les frais déjà payés par le studio.</div>
@@ -1180,7 +1276,7 @@ function eMomo() {
 function eJournal() {
   const L = [...S.journal].sort((a, b) => a.quand < b.quand ? 1 : -1).slice(0, 400);
   const bad = a => /refus|faux|automatique|Annul/i.test(a);
-  return `<div class="card">${L.map(e => `<div class="row"><div style="flex:1"><div><b>${esc(e.qui || e.email)}</b> · <span class="${bad(e.action) ? 'neg' : ''}">${esc(e.action)}</span></div>${e.detail ? `<div class="s">${esc(e.detail)}</div>` : ''}</div><div class="s" style="text-align:right">${dL(e.quand)}<br>${tL(e.quand)}</div></div>`).join('') || '<p class="note">Journal vide.</p>'}<p class="note">Rien ne s'efface du journal.</p></div>`;
+  return `<div class="card">${L.map(e => `<div class="row"><div style="flex:1"><div><b>${esc(e.qui || e.email)}</b> · <span class="${bad(e.action) ? 'neg' : ''}">${esc(e.action)}</span></div>${e.detail ? `<div class="s">${esc(e.detail)}</div>` : ''}</div><div class="s" style="text-align:right">${dL(e.quand)}<br>${tL(e.quand)}</div></div>`).join('') || '<p class="note">Journal vide.</p>'}<p class="note">Rien ne s'efface du journal, sauf avec « Repartir de zéro » (la sauvegarde Excel le garde).</p></div>`;
 }
 function eEquipe() {
   return `<div class="cols"><div class="card">${S.users.map(u => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(u.nom)} ${u.actif ? '' : '<span class="tag a">Coupé</span>'}</div><div class="s">${esc(u.email)} · ${u.role === 'admin' ? 'Responsable : voit tout' : u.role === 'prog' ? 'Programmes seulement : aucune information d\'argent' : 'Saisie + Programmes : ne voit ni réserves ni journal'}</div>
@@ -1257,7 +1353,7 @@ function buildBackup() {
   const resume = [['Rubrique', 'Montant (F)'], ['Sauvegarde du', dt(nowISO())], ['Faite par', S.me.nom], ['', ''], ['— OÙ EST L\'ARGENT —', ''], ...COMPTES.map(k => [k, sd[k]]), ['Total', tot], ['', ''], ['— ENVELOPPES —', ''], ...RES.map(k => [`${BK[k]} (${P().pct[k]} %)`, r[k]]), ['Prélèvements (abonnements…)', r.prelev], ['Enveloppe frais de retrait', r.frais], ['', ''], ['— CRÉANCES —', ''], ['Total à recouvrer', totR], ['Nombre de clients', cr.filter(e => e.reste > 0).length], ['', ''], ['Opérations validées', V.length], ['Programmes', S.progs.length]];
   const ops = [['Date', 'Type', 'Client / motif', 'Prestation', 'Montant (F)', 'Prix convenu (F)', 'Compte', 'Frais MoMo (F)', 'Photos', 'Prél. photos (F)', 'Prél. manuel (F)', 'Studio (F)', 'Dettes (F)', 'Matériel (F)', 'Personnel (F)', 'Statut', 'Saisi par', 'Validé par', 'Code reçu', 'Note']];
   for (const o of [...S.ops].sort((a, b) => a.date < b.date ? -1 : 1)) { const c = cOf(o);
-    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', c.prelevPhotos || '', (c.prelev - c.prelevPhotos) || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
+    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', (c.prelevPhotos + num(c.prelevReport)) || '', (c.prelev - c.prelevPhotos - num(c.prelevReport)) || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
   const pr = [['Date', 'Heure', 'Client', 'Téléphone', 'Prestation', 'Lieu', 'Équipe', 'Photos prévues', 'Statut', 'Payé (F)', 'Reste (F)', 'Séance faite par', 'Retouche par', 'Réclamations', 'Dossier clôturé']];
   for (const p of [...S.progs].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) { const e = cr.find(x => ckey(x.nom) === ckey(p.client || ''));
     pr.push([d0(p.date), p.heure || '', p.client || '', p.tel || '', p.prestation || '', p.lieu || '', (p.equipe || []).join(', '), num(p.nbPhotos) || '', p.annule ? 'Annulé' : ({prevu:'Prévu', post:'Post-production', termine:'Terminé', valide:'Validé', livre:'Livré'}[p.statut] || p.statut || ''), e ? e.paye : '', e ? e.reste : '', p.photographe || '', p.retouchePar || '', (p.recls || []).length || '', p.clos ? d0(p.clos.le) : '']); }
@@ -1292,6 +1388,7 @@ const estPhoto = p => p.type === 'studio' || p.type === 'hors';
 const seanceFaite = p => p.statut !== 'prevu' || joursOf(p).some(j => j.fait);
 const canLiv = () => staff() || can('peutValider');
 const canCreer = () => staff() || can('peutCreer');
+const canLivrer = () => staff() || can('peutLivrer');
 const PAIE_SEANCE = 500;
 // Alerte de livraison : rien, puis « dans 2 jours », « demain » (orange), « aujourd'hui » et « en retard » (rouge).
 function livAlert(p) {
@@ -1330,7 +1427,7 @@ function livCard(p) {
   const dd = x => new Date(x).toLocaleDateString('fr-FR', {day:'2-digit', month:'2-digit'});
   const row = l => `<div class="row"><div style="flex:1;min-width:0"><div>${esc(LIVT[l.type] || l.type)}${l.det ? ' · ' + esc(l.det) : ''}</div>
     ${UI.lvEdit === l.id ? `<div class="btns" style="margin-top:6px"><input id="lvo_det" value="${esc(l.det || '')}" placeholder="ex. 120 photos retouchées, film de 15 min" style="flex:1;min-width:160px"><button class="btn sm d" data-a="lvGo" data-id="${esc(p.id)}" data-l="${esc(l.id)}">Confirmer livré</button><button class="btn sm g" data-a="lvNo">Retour</button></div>` : ''}</div>
-    <div class="s" style="text-align:right">${l.statut === 'livre' ? '✓ livré le ' + dd(l.le) : ed && UI.lvEdit !== l.id ? `<button class="btn sm d" data-a="lvOk" data-l="${esc(l.id)}">Marquer livré</button>${String(l.id).startsWith('d') ? '' : ` <button class="btn sm g" data-a="lvDel" data-id="${esc(p.id)}" data-l="${esc(l.id)}">×</button>`}` : 'à livrer'}</div></div>`;
+    <div class="s" style="text-align:right">${l.statut === 'livre' ? '✓ livré le ' + dd(l.le) : ed && UI.lvEdit !== l.id ? `${canLivrer() ? `<button class="btn sm d" data-a="lvOk" data-l="${esc(l.id)}">Marquer livré</button>` : ''}${String(l.id).startsWith('d') ? '' : ` <button class="btn sm g" data-a="lvDel" data-id="${esc(p.id)}" data-l="${esc(l.id)}">×</button>`}` : 'à livrer'}</div></div>`;
   const groups = keys.map(k => { const G = L.filter(l => (l.jour || '') === k || (k === '' && !keys.includes(l.jour || ''))); const j = JJ.find(x => x.date === k);
     if (!G.length && k === '') return ''; const nok = G.filter(l => l.statut !== 'livre').length;
     const tag = !G.length ? '<span class="pchip c-prevu">Rien à livrer</span>' : !nok ? '<span class="pchip c-livre">Tout livré ✓</span>' : G.length - nok ? `<span class="pchip c-post">${nok} en cours</span>` : '<span class="pchip c-prevu">À livrer</span>';
@@ -1340,7 +1437,7 @@ function livCard(p) {
   return `<div class="card"><div style="display:flex;justify-content:space-between;align-items:center"><h2 style="margin:0">Livrables</h2><span class="note">${nd} sur ${L.length} livré${nd > 1 ? 's' : ''}</span></div>
     <div style="height:6px;background:var(--line);border-radius:4px;margin-top:8px;overflow:hidden"><i style="display:block;height:100%;width:${L.length ? Math.round(nd / L.length * 100) : 0}%;background:#b0102a"></i></div>
     ${groups}${add}${ed && UI.lvAdd !== p.id ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="lvAdd" data-id="${esc(p.id)}">+ Ajouter un livrable</button></div>` : ''}
-    <p class="note" style="margin-top:6px">Livré par le studio.${p.statut === 'livre' ? '' : ' Quand tout est livré, le programme passe à « Livré ».'}</p></div>`;
+    <p class="note" style="margin-top:6px">Livré par le studio.${p.statut === 'livre' ? '' : ' Quand tout est livré et que le travail est validé, le programme passe à « Livré ».'}</p></div>`;
 }
 function qqCard(p) {
   if (!canLiv() || p.annule || !seanceFaite(p)) return (p.photographe || p.retouchePar) ? `<div class="card"><h2>Qui a fait quoi</h2>${p.photographe ? `<div class="l"><span class="note">Séance</span><span>${esc(p.photographe)}</span></div>` : ''}${p.retouchePar ? `<div class="l"><span class="note">Retouche</span><span>${esc(p.retouchePar)}</span></div>` : ''}<div class="l"><span class="note">Livraison</span><span>Le studio</span></div></div>` : '';
@@ -1398,14 +1495,15 @@ const finMin = j => { const a = toMin(j.debut), f = toMin(j.fin); if (a == null)
 function conflits(f, selfId) {
   const out = [];
   for (const j of f.jours || []) { if (!j.date) continue;
-    const a1 = toMin(j.debut), a2 = toMin(j.fin) ?? (a1 != null ? a1 + 120 : null);
+    const a1 = toMin(j.debut), a2 = a1 != null ? finMin(j) : null;
     const eqA = (j.equipe && j.equipe.length ? j.equipe : (f.equipe || [])).map(norm);
     for (const p of S.progs) { if (p.id === selfId || p.annule || p.statut === 'livre') continue;
       const k = jourDe(p, j.date); if (!k) continue;
-      const b1 = toMin(k.debut), b2 = toMin(k.fin) ?? (b1 != null ? b1 + 120 : null);
+      const b1 = toMin(k.debut), b2 = b1 != null ? finMin(k) : null;
       if (a1 != null && b1 != null && !(a1 < b2 && b1 < a2)) continue;
-      const eqB = eqJour(p, k), communs = eqB.filter(x => eqA.includes(norm(x)));
-      if (communs.length || (a1 != null && b1 != null && (!eqA.length || !eqB.length))) out.push({date:j.date, p, k, communs});
+      // Conflit = une même personne prévue sur deux programmes en même temps (équipe du jour, sinon équipe du programme).
+      const eqB = k.equipe && k.equipe.length ? k.equipe : eqJour(p), communs = eqB.filter(x => eqA.includes(norm(x)));
+      if (communs.length) out.push({date:j.date, p, k, communs});
     } }
   return out;
 }
@@ -1581,6 +1679,7 @@ function vProgForm() {
   const v = k => esc(f[k] ?? '');
   return `<a href="#" class="note" data-a="${f.id ? 'progOpen' : 'nav'}" data-v="programmes" data-id="${esc(f.id || '')}">‹ Retour</a>
   <h1 class="t" style="margin-top:8px">${f.id ? 'Modifier le programme' : 'Nouveau programme'}</h1>
+  ${f.conflits && f.conflits.length ? `<div class="warn" style="margin-bottom:12px"><b>Attention, quelqu'un de l'équipe est déjà pris :</b><br>${f.conflits.map(x => `${esc(x.communs.join(', '))} · ${esc(dLy(x.date))} ${esc(plage(x.k))} avec « ${esc(x.p.client)}${x.p.prestation ? ' · ' + esc(x.p.prestation) : ''} »`).join('<br>')}<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="pfFix">Je corrige</button><button class="btn sm p" data-a="progSaveForce">Enregistrer quand même</button></div></div>` : ''}
   <div class="cols"><form id="pform" class="card stack" onsubmit="return false" autocomplete="off">
     <div class="grid2"><label class="fld">Client<input id="pf_client" value="${v('client')}"></label>${phField('pf_tel', 'Téléphone du client (optionnel)', f.tel)}</div>
     ${phField('pf_wa', 'WhatsApp du client (seulement si différent)', f.wa, 'WhatsApp : ')}
@@ -1681,7 +1780,15 @@ function vPdf() {
 
 /* ---------- paiements des programmes ---------- */
 function paieOf(p) {
-  if (staff()) { const e = creances().find(x => ckey(x.nom) === ckey(p.client)); return e ? {paye:e.paye, reste:e.reste} : {paye:0, reste:0}; }
+  if (staff()) {
+    // Par dossier : seulement les paiements liés à ce programme. Le reste ne dépasse jamais ce que le client doit en tout
+    // (grâce comprise). Anciens dossiers sans lien : calcul par client comme avant.
+    const e = credOf(p.client), tot = e ? e.reste : 0;
+    const L = valid().filter(o => o.type === 'entree' && o.st !== 'simple' && (o.progId === p.id || (p.opId && o.id === p.opId)));
+    if (!L.length) return e ? {paye:e.paye, reste:e.reste} : {paye:0, reste:0};
+    const du = L.reduce((a, o) => a + cOf(o).du, 0), paye = L.reduce((a, o) => a + cOf(o).paye, 0);
+    return {paye, reste:Math.max(0, Math.min(du - paye, tot))};
+  }
   return p.paie || null;
 }
 function paieTxt(p) {
@@ -1790,8 +1897,11 @@ const PA = {
   lvGo: async t => { const p = S.progs.find(x => x.id === t.dataset.id); const det = (($('#lvo_det') || {}).value || '').trim();
     const livs = livsOf(p).map(l => l.id === t.dataset.l ? {...l, det:det || l.det, statut:'livre', le:today(), par:S.me.nom} : l);
     const l = livs.find(x => x.id === t.dataset.l), patch = {livs, etapes:[...(p.etapes || []), {s:'livb', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:(LIVT[l.type] || '') + (l.det ? ' · ' + l.det : '')}]};
-    if (livs.every(x => x.statut === 'livre') && p.statut !== 'livre') { patch.statut = 'livre'; patch.livreA = nowISO(); patch.etapes.push({s:'livre', par:S.me.email, parNom:S.me.nom, quand:nowISO()}); }
-    await DB.update('progs', p.id, patch); Object.assign(p, patch); UI.lvEdit = null; await log('Livrable livré', `${p.client} · ${patch.etapes[patch.etapes.length - (patch.statut ? 2 : 1)].note}`); toast(patch.statut ? 'Tout est livré ✓' : 'Livré ✓'); render(); },
+    if (!canLivrer()) { toast("Tu n'as pas le droit de marquer « Livré »."); return; }
+    const tout = livs.every(x => x.statut === 'livre');
+    // Le programme ne passe à « Livré » que si le travail a été validé (étape « Prêt à livrer »).
+    if (tout && p.statut === 'valide') { patch.statut = 'livre'; patch.livreA = nowISO(); patch.etapes.push({s:'livre', par:S.me.email, parNom:S.me.nom, quand:nowISO()}); }
+    await DB.update('progs', p.id, patch); Object.assign(p, patch); UI.lvEdit = null; await log('Livrable livré', `${p.client} · ${patch.etapes[patch.etapes.length - (patch.statut ? 2 : 1)].note}`); toast(patch.statut ? 'Tout est livré ✓' : tout && p.statut !== 'livre' ? 'Livré ✓ · le programme passera à « Livré » une fois le travail validé' : 'Livré ✓'); render(); },
   qqOk: async t => { const p = S.progs.find(x => x.id === t.dataset.id); const ph = whoVal('qq_ph'), rt = whoVal('qq_rt');
     if ($('#qq_ph').value === '__autre' && !ph) { toast('Écris le nom de la personne qui a fait la séance.'); return; }
     if ($('#qq_rt').value === '__autre' && !rt) { toast('Écris le nom de la personne qui a retouché.'); return; }
@@ -1864,6 +1974,8 @@ const PA = {
     if (!String(f.client || '').trim()) { toast('Indique le nom du client.'); return; }
     const J = (f.jours || []).filter(j => j.date).sort((a, b) => (a.date + (a.debut || '')) < (b.date + (b.debut || '')) ? -1 : 1);
     f.date = (J[0] || {}).date || ''; f.heure = (J[0] || {}).debut || '';
+    if (!f.ok) { const cf = conflits({jours:J, equipe:f.equipe}, f.id); if (cf.length) { f.conflits = cf; render(); scrollTo(0, 0); return; } }
+    f.ok = false; f.conflits = null;
     const d = {client:f.client.trim(), tel:f.tel || '', wa:f.wa || '', type:f.type, prestation:(f.prestation || '').trim(), date:f.date, heure:f.heure, heureFin:(J[0] || {}).fin || '', dateFin:(J[J.length - 1] || {}).date || '', jours:J, ...(staff() ? {items:(f.items || []).filter(it => String(it.t || '').trim()), sansPrix:!!f.sansPrix} : {}), lieu:(f.lieu || '').trim(), nbPhotos:num(f.nbPhotos) || '', nbVideos:num(f.nbVideos) || '', equipe:f.equipe, livraison:f.livraison || '', note:(f.note || '').trim(), aCompleter:false};
     if (f.id) {
       const p = S.progs.find(x => x.id === f.id);
@@ -1918,7 +2030,8 @@ function phField(id, label, val, lab) { return `<label class="fld">${label}<inpu
 document.addEventListener('input', e => { const h = document.querySelector(`.phint[data-for="${e.target.id}"]`); if (h) h.textContent = phint(e.target.value, h.dataset.lab); });
 
 const recuOk = o => o && o.type === 'entree' && o.statut === 'validee' && ['prestation', 'reste', 'evenement'].includes(o.st);
-const recuNo = o => 'REC-' + new Date(o.date).getFullYear() + '-' + String(o.id).slice(-5).toUpperCase();
+// Un seul numéro pour le client : le code PA du paiement s'il en a un, sinon un numéro de reçu.
+const recuNo = o => o.code || ('REC-' + new Date(o.date).getFullYear() + '-' + String(o.id).slice(-5).toUpperCase());
 const modeOf = o => o.compte === 'Caisse' ? 'Espèces' : 'Mobile Money';
 function recuOrig(o) { const k = ckey(o.client); return o.st === 'reste' ? (findCode(o.ref) || S.ops.filter(x => x.statut === 'validee' && x.type === 'entree' && ckey(x.client) === k && cOf(x).du > 0 && x.date <= o.date).sort((a, b) => a.date < b.date ? 1 : -1)[0]) : null; }
 function recuProg(o) { const orig = recuOrig(o); return (o.progId && S.progs.find(p => p.id === o.progId)) || S.progs.find(p => p.opId === o.id) || (orig && S.progs.find(p => p.opId === orig.id)) || null; }
@@ -1937,6 +2050,7 @@ function recuManque(o, i) {
   if (i.wa && !(phone(i.wa) || {}).ok) m.push('un numéro WhatsApp valide (ou laisse la case vide)');
   if (!String(i.prestation).trim()) m.push('la prestation');
   if (o.st !== 'reste' && !i.date) m.push('la date du rendez-vous');
+  if (needsCode(o) && !o.code) m.push('le code du reçu (il est donné dès le retour du réseau : actualise dans un moment)');
   return m;
 }
 function dossierOf(o) {
@@ -1963,7 +2077,9 @@ function recuData(o, fin) {
 }
 async function drawDoc(d, fin) {
   const W = 1240, pad = 70, FF = "'DM Sans', Arial, sans-serif";
-  const c1 = document.createElement('canvas'); c1.width = W; c1.height = 4200; const g = c1.getContext('2d');
+  // Hauteur selon le contenu (longs événements : beaucoup de jours, d'éléments, de paiements), sans dépasser la limite des iPhone.
+  const nL = d.jours.length + d.items.length * 2 + d.hist.length * 4 + (fin ? livsOf(d.p || {}).length + d.jours.length : 0);
+  const c1 = document.createElement('canvas'); c1.width = W; c1.height = Math.min(13000, 2600 + nL * 56); const g = c1.getContext('2d');
   try { await document.fonts.ready; } catch {}
   const fit = (t, max, font) => { g.font = font; let s = String(t); while (s.length > 1 && g.measureText(s).width > max) s = s.slice(0, -2) + '…'; return s; };
   g.fillStyle = '#b0102a'; g.fillRect(0, 0, W, 140);
@@ -2033,7 +2149,8 @@ async function drawDoc(d, fin) {
   y += 52; g.fillStyle = '#5c5c5c'; g.font = `400 24px ${FF}`;
   const lv = d.p && d.p.livraison && !fin ? ' Livraison prévue le ' + dLy(d.p.livraison) + '.' : '';
   g.fillText(fin ? 'Merci pour votre confiance. Au plaisir de vous retrouver pour vos prochains moments.' : d.reste > 0 ? (d.date && d.date >= today() ? 'Le reste est à régler le jour de la séance. Merci pour votre confiance.' : 'Le reste est à régler avant la livraison. Merci pour votre confiance.') : 'Merci pour votre confiance.' + lv, pad, y);
-  if (d.code && !fin) { y += 40; g.fillText('Code à rappeler pour les paiements : ' + d.code, pad, y); }
+  if (d.code && !fin && d.code !== d.no) { y += 40; g.fillText('Code à rappeler pour les paiements : ' + d.code, pad, y); }
+  else if (d.code && !fin) { y += 40; g.fillText('Rappelez ce numéro de reçu pour vos prochains paiements.', pad, y); }
   const ch = y + 50, H = ch + 66;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const k2 = cv.getContext('2d');
   k2.fillStyle = '#fff'; k2.fillRect(0, 0, W, H);
@@ -2046,7 +2163,7 @@ async function drawDoc(d, fin) {
 }
 async function buildRecu(o) {
   const d = recuData(o), r = await drawDoc(d, false);
-  const txt = `Bonjour ${d.client}, voici votre reçu PrinceA Studio n° ${d.no}.\n${d.prestation ? d.prestation + '\n' : ''}${d.label} : ${F_(d.recu)} (${d.mode})${d.aPrix ? '\nReste à payer : ' + F_(d.reste) : ''}${d.date ? '\nRendez-vous : ' + dLy(d.date) + (d.heure ? ' à ' + hL(d.heure) : '') : ''}${d.code ? '\nCode à rappeler : ' + d.code : ''}\nMerci pour votre confiance. PrinceA Studio, Osez Briller.`;
+  const txt = `Bonjour ${d.client}, voici votre reçu PrinceA Studio n° ${d.no}.\n${d.prestation ? d.prestation + '\n' : ''}${d.label} : ${F_(d.recu)} (${d.mode})${d.aPrix ? '\nReste à payer : ' + F_(d.reste) : ''}${d.date ? '\nRendez-vous : ' + dLy(d.date) + (d.heure ? ' à ' + hL(d.heure) : '') : ''}${d.code && d.code !== d.no ? '\nCode à rappeler : ' + d.code : ''}\nMerci pour votre confiance. PrinceA Studio, Osez Briller.`;
   return {...r, name:`Recu ${d.no} ${d.client.replace(/[^\p{L}\p{N} _.-]/gu, '')}.pdf`, d, txt, wa:waNum(d.wa || d.tel), waAff:telAff(d.wa || d.tel)};
 }
 function lastPayOf(p) {
@@ -2149,6 +2266,13 @@ async function rvValider() {
   await log('Reçu vérifié', `${UI.recuDoc.d.no} · ${UI.recuDoc.d.client}`);
   render();
 }
+// Paiement annulé : son programme repasse « paiement à compléter » (visible sur l'accueil), sans être annulé.
+async function progApresAnnul(o) {
+  for (const p of S.progs.filter(x => x.opId === o.id && !x.annule)) {
+    const q = {opId:'', aPayer:true, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Paiement annulé : à ressaisir, ou annule le programme si le client a renoncé'}]};
+    try { await DB.update('progs', p.id, q); Object.assign(p, q); } catch (e) { console.warn(e); }
+  }
+}
 const RA = {
   recu: t => openRecu(t.dataset.id),
   rvEdit: t => { UI.rv.edit = t.dataset.k || null; UI.recuDoc = null; render(); },
@@ -2157,9 +2281,11 @@ const RA = {
   rvSignal: async () => { const m = (($('#rv_motif') || {}).value || '').trim(); if (!m) { toast("Explique l'erreur en quelques mots."); return; } const o = S.ops.find(x => x.id === UI.rv.opId); const p = {statut:'annul_dem', motifDemande:m, demandePar:S.me.nom, demandeA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Erreur de paiement signalée', `${opTitle(o)} · ${m}`); UI.rv.edit = null; toast('Signalé à Prince. Le reçu est bloqué en attendant.'); render(); },
   rvResaisir: async () => { const m = (($('#rv_motif') || {}).value || '').trim(); if (!m) { toast("Indique le motif de l'annulation."); return; } const o = S.ops.find(x => x.id === UI.rv.opId);
     const p = {statut:'annulee', motifAnnul:m, annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Opération annulée pour ressaisie', `${opTitle(o)} · ${m}`);
+    const lp = S.progs.find(q => q.opId === o.id) || (o.progId && S.progs.find(q => q.id === o.progId)); await progApresAnnul(o);
     const keep = ['st','client','tel','wa','payeur','payeurTel','prestation','prix','recu','compte','frais','fraisMode','photos','manuel','aff','rdvDate','rdvHeure','ref','note'];
     const x = {}; for (const k of keep) if (o[k] != null) x[k] = String(o[k]);
     if (o.code) x.ref = o.code;
+    if (lp) x.progId = lp.id;
     F = newForm('entree', x); if (!S.prestations.some(q => q.nom === o.prestation) && o.prestation) { F.prestation = '__autre'; F.prestaAutre = o.prestation; }
     UI.rv = null; S.view = 'saisir'; render(); scrollTo(0, 0); toast('Ancien paiement annulé. Corrige puis valide le nouveau.'); },
   recuShare: async () => { const r = UI.recuDoc; if (!r) return; const f = new File([r.blob], r.name, {type:'application/pdf'});
@@ -2179,8 +2305,8 @@ function mmLab(x, i) {
     sbee:[sbeeStudio(i) ? 'Électricité du studio (SBEE)' : 'Paiement SBEE', ''], inconnu:['Mouvement inconnu', ''], compteur:['Code compteur SBEE', ''], echec:['Paiement échoué', ''], attente:['Débit en attente', ''], autre:['Message MoMo', '']}[i.kind] || ['Mouvement', '']).concat(own);
 }
 function mmAuto(x, i) {
-  if (i.kind === 'forfait') return x.sim === 'prince' ? 'Classé : ta dépense perso (forfait)' : "Classé : forfait de l'assistante (dépense du studio)";
-  if (sbeeStudio(i)) return `Compteur du studio ${i.meter}${i.kwh ? ' · ' + (Math.round(num(i.kwh) * 10) / 10) + ' kWh' : ''}`;
+  if (i.kind === 'forfait') return x.sim === 'prince' ? 'Classé : ta dépense perso (forfait)' : "Classé : forfait de l'assistante (enveloppe prélèvements)";
+  if (sbeeStudio(i)) return `Compteur du studio ${i.meter}${i.kwh ? ' · ' + (Math.round((parseFloat(i.kwh) || 0) * 10) / 10) + ' kWh' : ''}`;
   return '';
 }
 function mmRow(x, i) {
@@ -2250,12 +2376,12 @@ function mmPrefill(x, i, k) {
   if (k === 'entree') return newForm('entree', {...base, recu:i.amount ? String(i.amount) : '', client:'', tel:'', payeur:i.name || '', payeurTel:i.tel || ''});
   if (k === 'transfert') return newForm('transfert', {...base, de:i.compte, vers:i.compte === 'SIM Prince' ? 'SIM Assistante' : 'SIM Prince', montant:String(i.amount), frais:String(i.frais || ''), note:lab});
   if (k === 'caisse') return newForm('transfert', {...base, de:i.compte, vers:'Caisse', montant:String(i.amount), frais:String(i.frais || ''), note:lab});
-  const d = newForm('depense', {...base, montant:String(i.amount + i.frais), nom:'', motif:'', note});
+  const d = newForm('depense', {...base, montant:String(i.amount + i.frais), fraisMomo:i.frais ? String(i.frais) : '', nom:'', motif:'', note});
   if (k === 'perso') Object.assign(d, {perso:true, aff:'personnel', nom:'Prince'});
   if (k === 'depense' && i.kind === 'sbee' && !d.motif) d.motif = 'Électricité (SBEE)';
   if (k === 'auto') {
     if (i.kind === 'forfait' && x.sim === 'prince') Object.assign(d, {perso:true, aff:'personnel', nom:'Prince', motif:'Forfait MTN (appels / internet)'});
-    else if (i.kind === 'forfait') Object.assign(d, {aff:'studio', nom:'Assistante', motif:"Forfait MTN de l'assistante"});
+    else if (i.kind === 'forfait') Object.assign(d, {aff:'prelev', nom:'Assistante', motif:"Forfait MTN de l'assistante"});
     else Object.assign(d, {aff:'studio', nom:'Studio', motif:'Électricité du studio (SBEE)'});
   }
   return d;
@@ -2283,9 +2409,9 @@ const A = {
   annulNo: () => { UI.annul = null; UI.dem = null; render(); },
   dem: t => { UI.dem = t.dataset.id; UI.annul = null; render(); },
   demOk: async t => { const m = (($('#demMotif') || {}).value || '').trim(); if (!m) { toast("Explique l'erreur en quelques mots."); return; } const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'annul_dem', motifDemande:m, demandePar:S.me.nom, demandeA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Annulation demandée', `${opTitle(o)} · ${m}`); UI.dem = null; toast('Demande envoyée à Prince. L\'opération ne compte plus en attendant.'); render(); },
-  demConf: async t => { const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'annulee', motifAnnul:o.motifDemande + ' (demandé par ' + o.demandePar + ')', annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Annulation confirmée', `${opTitle(o)} · ${o.motifDemande}`); toast('Annulation confirmée'); render(); },
+  demConf: async t => { const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'annulee', motifAnnul:o.motifDemande + ' (demandé par ' + o.demandePar + ')', annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await progApresAnnul(o); await log('Annulation confirmée', `${opTitle(o)} · ${o.motifDemande}`); toast('Annulation confirmée'); render(); },
   demRef: async t => { const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'validee', refusA:nowISO(), refusPar:S.me.nom}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Annulation refusée', `${opTitle(o)} · l'opération compte de nouveau`); toast("Demande refusée : l'opération compte de nouveau"); render(); },
-  annulOk: async t => { const m = ($('#annMotif') || {}).value || ''; if (!m.trim()) { toast("Indique le motif de l'annulation."); return; } const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'annulee', motifAnnul:m.trim(), annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Opération annulée', `${opTitle(o)} · ${m.trim()}`); UI.annul = null; toast('Opération annulée'); render(); },
+  annulOk: async t => { const m = ($('#annMotif') || {}).value || ''; if (!m.trim()) { toast("Indique le motif de l'annulation."); return; } const o = S.ops.find(x => x.id === t.dataset.id); const p = {statut:'annulee', motifAnnul:m.trim(), annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await progApresAnnul(o); await log('Opération annulée', `${opTitle(o)} · ${m.trim()}`); UI.annul = null; toast('Opération annulée'); render(); },
   encaisser: t => { F = newForm('entree', {st:'reste', client:t.dataset.n, tel:t.dataset.tel || ''}); S.view = 'saisir'; render(); scrollTo(0, 0); },
   sms: () => { readForm(); const r = parseSMS(F.sms); if (!r.amount) { toast('Montant non trouvé dans le SMS. Saisis-le à la main.'); return; } F.recu = String(r.amount); F.payeur = r.name || ''; F.payeurTel = r.tel || ''; F.touched.frais = false; render(); toast('SMS lu : ' + fmt(r.amount) + ' F. Vérifie les champs.'); },
   cloturer: () => doCloture(),
@@ -2310,7 +2436,9 @@ const A = {
       await cacheClear().catch(() => {}); S.ops = []; S.progs = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.journal = []; SYNC.last = {};
       await log('Remise à zéro', `${n} éléments effacés par ${S.me.nom}`); UI.rs = false; UI.rsSaved = false; S.view = 'jour'; toast('Tout est effacé. Tu repars de zéro.'); render(); scrollTo(0, 0);
     } catch (e) { console.error(e); toast(String(e.code || e.message || e).includes('permission') ? "Firebase refuse l'effacement : publie d'abord les nouvelles règles (version 1.14.6)." : "L'effacement s'est arrêté. Réessaie."); } },
-  saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil}; await DB.set('params', 'general', p); S.params = p; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo`); toast('Réglages enregistrés'); render(); },
+  saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil};
+    // On garde les autres réglages (dont la marque de remise à zéro « resetAt »), sinon les téléphones ne videraient plus leur mémoire.
+    const all = {...S.params, ...p}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo`); toast('Réglages enregistrés'); render(); },
   addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); render(); },
   delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); render(); },
   lock: () => { SS.del('pf_ok'); S.phase = 'code'; UI.pin = ''; UI.err = ''; render(); },
@@ -2323,12 +2451,19 @@ const A = {
   switch: async () => { SS.del('pf_ok'); SS.del('pf_demo_user'); await AUTH.signOut(); if (DEMO) onAuth(null); }
 };
 Object.assign(A, PA, RA);
+// Anti double appui : tant qu'une action (enregistrer, valider, clôturer…) n'est pas finie, un 2e appui sur la même action est ignoré.
+const RUN = new Set();
 document.addEventListener('click', e => {
   const t = e.target.closest('[data-a]'); if (!t) return;
-  e.preventDefault(); const f = A[t.dataset.a]; if (f) Promise.resolve(f(t)).catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); });
+  e.preventDefault(); const k = t.dataset.a, f = A[k]; if (!f) return;
+  if (RUN.has(k) || (SAVING && k !== 'nav')) return;
+  crInval();
+  const r = f(t);
+  if (r && typeof r.then === 'function') { RUN.add(k); if (t.tagName === 'BUTTON') t.disabled = true; r.catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); }).finally(() => { RUN.delete(k); if (t.isConnected && t.tagName === 'BUTTON') t.disabled = false; }); }
 });
-document.addEventListener('input', e => { if (e.target.id === 'cq') { UI.cq = e.target.value; const r = $('#cqR'); if (r) r.innerHTML = cqRes(); } if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); } if (/^c_v\d$/.test(e.target.id)) { UI.cv = UI.cv || {}; UI.cv[PT_ACC[+e.target.id.slice(3)]] = e.target.value; refreshCloture(); const f = $('#' + e.target.id); if (f) f.focus(); } if (/^c_m\d$/.test(e.target.id)) { UI.cm = UI.cm || {}; UI.cm[PT_ACC[+e.target.id.slice(3)]] = e.target.value; } });
+document.addEventListener('input', e => { crInval(); if (e.target.id === 'cq') { UI.cq = e.target.value; const r = $('#cqR'); if (r) r.innerHTML = cqRes(); } if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); } if (/^c_v\d$/.test(e.target.id)) { UI.cv = UI.cv || {}; UI.cv[PT_ACC[+e.target.id.slice(3)]] = e.target.value; refreshCloture(); const f = $('#' + e.target.id); if (f) f.focus(); } if (/^c_m\d$/.test(e.target.id)) { UI.cm = UI.cm || {}; UI.cm[PT_ACC[+e.target.id.slice(3)]] = e.target.value; } });
 document.addEventListener('change', e => {
+  crInval();
   if (e.target.dataset && e.target.dataset.who) { const w = $('#' + e.target.dataset.who + 'W'); if (w) w.hidden = e.target.value !== '__autre'; }
   if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); }
   if (e.target.id === 'theme') { LS.set('pf_theme', e.target.value); applyTheme(); }
@@ -2339,6 +2474,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('keydown', e => { if ((S.phase === 'code' || S.phase === 'setup') && /^\d$/.test(e.key)) keyIn(e.key); else if ((S.phase === 'code' || S.phase === 'setup') && e.key === 'Backspace') A.del(); });
 if (document.documentElement.hasAttribute('data-theme') && LS.get('pf_theme', 'auto') === 'auto') document.documentElement.dataset.hostTheme = '1';
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(e => console.warn('sw', e));
 boot().catch(e => { console.error(e); $('#app').innerHTML = '<div class="login"><div class="lcard"><p>Erreur au démarrage : ' + esc(e.message || e) + '</p></div></div>'; });
 }
 </script>
