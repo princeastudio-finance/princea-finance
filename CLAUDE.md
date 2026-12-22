@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.15.3** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.15.4** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -123,13 +123,19 @@ a plusieurs (ou un événement), avant l'ancien nombre du paiement (`recuInfo`, 
 montre chaque jour ; « Corriger le programme (tous les jours) » ouvre le formulaire complet du programme et revient au reçu
 (`progEdit` avec `data-ret`, `UI.pfRet`, `pfRetRecu`). Alerte quand un jour n'a pas de nombre de photos (programme : `pfPhWarn`,
 saisie : total des jours). Cause trouvée : le total ne comptait que les jours où « Photos » est rempli.
+1.15.4 (22/12/2026) : **devis** (s'ajoute au reçu, ne le remplace pas) : bouton « Faire le devis » dans le programme et
+dans « Vérifier le reçu » (staff seulement), écran `devis` (`vDevis`, `devisDefaut` = somme de « ce qui est compris » sinon
+prix du dossier, `buildDevis`, `drawDoc(d, false, true)`), numéro `DEV-année-xxxxx`, mention « ce n'est pas un reçu de
+paiement », aucun argent enregistré et rien de stocké. Reçu, devis et bon : « PrinceA STUDIO » en haut ; plus de case
+« Photos/Prévu » en haut, les quantités sont dans « Détail de la prestation » (« Prévu : … » si « ce qui est compris »).
+Le grand logo pâle (image `LOGO_N`) garde « PrinceA Studio » tant que Prince n'envoie pas un logo en majuscules.
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.15.3 sur une vraie journée (reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Tester la 1.15.4 sur une vraie journée (devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.

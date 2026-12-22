@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.15.3";
+const VERSION = "1.15.4";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -635,8 +635,8 @@ function render() {
   if (admin()) nav.push(['espace','Mon espace']);
   if (!staff() && !PVIEWS.includes(S.view)) S.view = 'programmes';
   const v = S.view;
-  const views = {jour:vJour, saisir:vSaisir, creances:vCreances, cloture:vCloture, bilan:vBilan, espace:vEspace, programmes:vProgrammes, prog:vProg, progForm:vProgForm, pdf:vPdf, recu:vRecu, bon:vBon, client:vClient};
-  const isOn = k => v === k || (k === 'jour' && (v === 'cloture' || v === 'bilan' || v === 'recu')) || (k === 'programmes' && (PVIEWS.includes(v) || v === 'bon')) || (k === 'creances' && v === 'client');
+  const views = {jour:vJour, saisir:vSaisir, creances:vCreances, cloture:vCloture, bilan:vBilan, espace:vEspace, programmes:vProgrammes, prog:vProg, progForm:vProgForm, pdf:vPdf, recu:vRecu, bon:vBon, devis:vDevis, client:vClient};
+  const isOn = k => v === k || (k === 'jour' && (v === 'cloture' || v === 'bilan' || v === 'recu')) || (k === 'programmes' && (PVIEWS.includes(v) || v === 'bon' || v === 'devis')) || (k === 'creances' && v === 'client');
   const j = curJ();
   const theme = LS.get('pf_theme', 'auto');
   a.innerHTML = `<div class="shell">
@@ -1556,6 +1556,24 @@ function finCard(p) {
   return `<div class="card"><h2>Fin du dossier</h2>${miss.length ? `<div class="warn">Pas encore clôturable : ${miss.join(' et ')}.</div>` : '<p class="note">Tout est payé et livré.</p>'}
     <div class="btns"><button class="btn ${miss.length ? 'g' : 'p'}" ${miss.length ? 'disabled style="opacity:.45;pointer-events:none"' : `data-a="pClore" data-id="${esc(p.id)}"`}>Clôturer le dossier</button></div><p class="note">Le bouton s'active quand tout est payé et livré. Il crée le bon de fin à envoyer au client.</p></div>`;
 }
+function devisDefaut(p) {
+  const it = (p.items || []).reduce((t, x) => t + num(x.p), 0); if (it > 0) return it;
+  if (staff()) { const x = paieOf(p); if (x && num(x.paye) + num(x.reste) > 0) return num(x.paye) + num(x.reste); }
+  return 0;
+}
+function vDevis() {
+  const p = S.progs.find(x => x.id === UI.dev); if (!p || !staff()) { S.view = 'programmes'; return vProgrammes(); }
+  const r = UI.devDoc;
+  return `<a href="#" class="note" data-a="progOpen" data-id="${esc(p.id)}">‹ ${esc(p.client)}</a><h1 class="t" style="margin-top:8px">Devis</h1>
+  <div class="stack"><div class="card stack"><p class="note" style="margin:0">Le devis reprend tout le programme : jours, heures, lieux, photos et vidéos, ce qui est compris. Pour changer le détail, modifie d'abord le programme. Ce n'est pas un reçu : aucun argent n'est enregistré.</p>
+    <label class="fld">Montant total du devis (F)<input id="dv_m" inputmode="numeric" value="${esc(UI.devM || '')}" placeholder="ex. 25000"></label>
+    <button class="btn p" data-a="devisMake" data-id="${esc(p.id)}">${r ? 'Refaire le devis' : 'Préparer le devis'}</button></div>
+    ${UI.devBusy ? '<div class="card"><p class="note">Préparation du devis…</p></div>' : ''}
+    ${r ? `<img class="pdfprev" alt="Devis" src="${r.url}">
+    <button class="btn wa" data-a="devShare">Envoyer le devis (PDF) sur WhatsApp</button>
+    <a class="btn" ${r.wa ? `href="https://wa.me/${r.wa}?text=${encodeURIComponent(r.txt)}" target="_blank" rel="noopener"` : 'style="opacity:.45;pointer-events:none"'}>Écrire au client sur WhatsApp${r.wa ? ' (' + esc(r.waAff) + ')' : ''}</a>
+    <button class="btn g" data-a="devSave">Télécharger le PDF</button>` : ''}</div>`;
+}
 function vBon() {
   const p = S.progs.find(x => x.id === UI.bon); if (!p) { S.view = 'programmes'; return vProgrammes(); }
   if (!UI.bonDoc && !UI.bonBusy) { UI.bonBusy = true; buildBon(p).then(r => { UI.bonDoc = r; UI.bonBusy = false; if (S.view === 'bon') render(); }).catch(e => { UI.bonBusy = false; console.error(e); toast('Erreur : ' + e.message); }); }
@@ -1785,7 +1803,7 @@ function vProg() {
       ${staff() && (p.items || []).length ? L('Ce qui est compris', p.items.map(it => esc(it.t) + (num(it.p) && !p.sansPrix ? ' · ' + F_(it.p) : '')).join('<br>')) : ''}
       ${L('Équipe', (p.equipe || []).length ? esc(p.equipe.join(', ')) : '<span class="neg">À définir</span>')}${L('Livraison', p.livraison ? esc(dLy(p.livraison)) + (livAlert(p) ? ` <span class="pchip ${livAlert(p).cls}">${livAlert(p).txt}</span>` : '') : (seanceFaite(p) ? '<span class="neg">à fixer</span>' : ''))}${L('Photos sélectionnées', num(p.photosSel) ? num(p.photosSel) + (staff() && photosSupp(p) ? ` <span class="neg">(+${photosSupp(p)} à facturer)</span>` : '') : '')}${L('Téléphone du client', p.tel ? `<a href="tel:+${esc((phone(p.tel) || {}).e || '')}">${esc(telAff(p.tel))}</a>` : '')}${p.wa ? L('WhatsApp', esc(telAff(p.wa))) : ''}${staff() ? L('Code', esc(p.code || '')) : ''}${L('Reprises', num(p.reprises) ? num(p.reprises) + ' fois' : '')}${p.note ? L('Note', esc(p.note)) : ''}${ponct}
       ${p.annule ? `<div class="warn" style="margin-top:8px">Programme annulé${p.annuleMotif ? ' : ' + esc(p.annuleMotif) : ''}</div>` : ''}${p.absent ? '<div class="warn" style="margin-top:8px">Le client ne s\'est pas présenté. Modifie le programme pour lui donner une nouvelle date.</div>' : ''}
-      ${staff() && !p.annule ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(p.id)}">${p.aCompleter ? 'Compléter' : 'Modifier ou reporter'}</button>${annBox}</div>` : ''}</div>
+      ${staff() && !p.annule ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(p.id)}">${p.aCompleter ? 'Compléter' : 'Modifier ou reporter'}</button><button class="btn sm g" data-a="devisOpen" data-id="${esc(p.id)}">Faire le devis</button>${annBox}</div>` : ''}</div>
     ${livBox}${staff() && photosSupp(p) && !p.suppFacture ? `<div class="card"><p><b>+${photosSupp(p)} photos supplémentaires</b> (${num(p.photosSel)} sélectionnées, ${num(p.nbPhotos)} prévues). Enregistre le paiement : le reçu reprendra tout le programme.</p><div class="btns"><button class="btn sm d" data-a="ppSupp" data-id="${esc(p.id)}">Saisir le paiement des photos en plus</button><button class="btn sm g" data-a="psupp" data-id="${esc(p.id)}">Déjà facturé ✓</button></div></div>` : ''}
     ${A_.length && !p.annule ? `<div class="card stack"><h2>Que s'est-il passé ?</h2><div class="btns">${A_.join('')}</div>${next ? `<div class="note">Étape suivante : ${next}</div>` : ''}</div>` : ''}
     ${repBox}
@@ -2049,6 +2067,16 @@ const PA = {
     await DB.update('progs', p.id, patch); Object.assign(p, patch); await log('Réclamation corrigée', p.client); toast('Corrigé ✓'); render(); },
   pClore: async t => { const p = S.progs.find(x => x.id === t.dataset.id); const patch = {clos:{par:S.me.nom, le:nowISO()}, etapes:[...(p.etapes || []), {s:'clos', par:S.me.email, parNom:S.me.nom, quand:nowISO()}]};
     await DB.update('progs', p.id, patch); Object.assign(p, patch); await log('Dossier clôturé', p.client); UI.bon = p.id; UI.bonDoc = null; S.view = 'bon'; render(); scrollTo(0, 0); },
+  devisOpen: t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p) return; UI.dev = p.id; UI.devDoc = null; UI.devM = devisDefaut(p) ? String(devisDefaut(p)) : ''; S.view = 'devis'; render(); scrollTo(0, 0); },
+  devisMake: async t => { const p = S.progs.find(x => x.id === t.dataset.id); if (!p || UI.devBusy) return; UI.devM = (($('#dv_m') || {}).value || '').trim(); const m = num(UI.devM);
+    if (!m && !(p.items || []).some(it => num(it.p))) { toast('Indique le montant total du devis.'); return; }
+    UI.devBusy = true; UI.devDoc = null; render();
+    try { UI.devDoc = await buildDevis(p, m); await log('Devis préparé', `${p.client}${m ? ' · ' + F_(m) : ''}`); } catch (e) { console.error(e); toast('Erreur : ' + (e.message || e)); }
+    UI.devBusy = false; if (S.view === 'devis') render(); },
+  devShare: async () => { const r = UI.devDoc; if (!r) return; const f = new File([r.blob], r.name, {type:'application/pdf'});
+    if (navigator.canShare && navigator.canShare({files:[f]})) { try { await navigator.share({files:[f], title:'Devis PrinceA Studio'}); await log('Devis envoyé', r.d.client); } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible : télécharge le PDF.'); } }
+    else A.devSave(); },
+  devSave: () => { const r = UI.devDoc; if (!r) return; const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); toast('Devis téléchargé'); },
   bonOpen: t => { UI.bon = t.dataset.id; UI.bonDoc = null; S.view = 'bon'; render(); scrollTo(0, 0); },
   bonShare: async () => { const r = UI.bonDoc; if (!r) return; const f = new File([r.blob], r.name, {type:'application/pdf'});
     if (navigator.canShare && navigator.canShare({files:[f]})) { try { await navigator.share({files:[f], title:'Bon de fin PrinceA Studio'}); await log('Bon de fin envoyé', r.d.client); } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible : télécharge le PDF.'); } }
@@ -2215,7 +2243,7 @@ function recuData(o, fin) {
     prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, grace, aPrix:du > 0, suppPlus, suppSum, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
     label:o.st === 'reste' ? 'Paiement reçu' : reste > 0 ? 'Avance reçue' : 'Montant payé'};
 }
-async function drawDoc(d, fin) {
+async function drawDoc(d, fin, dev) {
   const W = 1240, pad = 70, FF = "'DM Sans', Arial, sans-serif";
   // Hauteur selon le contenu (longs événements : beaucoup de jours, d'éléments, de paiements), sans dépasser la limite des iPhone.
   const nL = d.jours.length + d.jours.reduce((a, j) => a + lignesJour(j).length, 0) + d.items.length * 2 + d.hist.length * 4 + (fin ? livsOf(d.p || {}).length + d.jours.length : 0);
@@ -2223,9 +2251,9 @@ async function drawDoc(d, fin) {
   try { await document.fonts.ready; } catch {}
   const fit = (t, max, font) => { g.font = font; let s = String(t); while (s.length > 1 && g.measureText(s).width > max) s = s.slice(0, -2) + '…'; return s; };
   g.fillStyle = '#b0102a'; g.fillRect(0, 0, W, 140);
-  g.fillStyle = '#fff'; g.font = `700 44px ${FF}`; g.fillText('PrinceA Studio', pad, 72);
+  g.fillStyle = '#fff'; g.font = `700 44px ${FF}`; g.fillText('PrinceA STUDIO', pad, 72);
   g.fillStyle = '#f5d0d6'; g.font = `400 24px ${FF}`; g.fillText('Osez Briller', pad, 110);
-  g.textAlign = 'right'; g.fillText(fin ? 'Bon de fin de prestation' : 'Reçu n°', W - pad, 64); g.fillStyle = '#fff'; g.font = `700 32px ${FF}`; g.fillText(d.no, W - pad, 108); g.textAlign = 'left';
+  g.textAlign = 'right'; g.fillText(fin ? 'Bon de fin de prestation' : dev ? 'Devis n°' : 'Reçu n°', W - pad, 64); g.fillStyle = '#fff'; g.font = `700 32px ${FF}`; g.fillText(d.no, W - pad, 108); g.textAlign = 'left';
   let y = 196;
   g.fillStyle = '#5c5c5c'; g.font = `400 24px ${FF}`; g.fillText('Émis le ' + d.emis, pad, y); g.textAlign = 'right'; g.fillText('Akpakpa Sénadé, Cotonou', W - pad, y); g.textAlign = 'left';
   const half = pad + (W - 2 * pad) / 2 + 20, cw = (W - 2 * pad) / 2 - 30;
@@ -2236,10 +2264,11 @@ async function drawDoc(d, fin) {
   if (nJ > 1) cell(half, y, 'Dates', dLy(d.jours[0].date) + ' → ' + dLy(d.jours[nJ - 1].date));
   else cell(half, y, d.date ? (d.isEvent ? 'Date' : 'Séance du') : 'Code à rappeler', d.date ? dLy(d.date) + (d.heure ? ' · ' + hL(d.heure) : '') : (d.code || '—'));
   const np = num(d.nbPhotos), nv = num(d.nbVideos);
-  const qp = np ? (d.suppPlus ? `${np} prévues + ${d.suppPlus} en plus = ${np + d.suppPlus}` : `${np} photo${np > 1 ? 's' : ''}`) : (d.suppPlus ? `${d.suppPlus} en plus` : '');
+  const qp = np ? (d.suppPlus ? `${np} photos prévues + ${d.suppPlus} en plus = ${np + d.suppPlus} photos` : `${np} photo${np > 1 ? 's' : ''}`) : (d.suppPlus ? `${d.suppPlus} photo${d.suppPlus > 1 ? 's' : ''} en plus` : '');
   const q = [qp, nv ? nv + ' vidéo' + (nv > 1 ? 's' : '') : ''].filter(Boolean).join(' + ');
   const lieuA = d.p && lieuxDe(d.p).length > 1 ? 'Plusieurs (voir les dates)' : d.p && lieuxDe(d.p).length === 1 && (d.jours || []).length > 1 ? lieuxDe(d.p)[0] : d.lieu;
-  if (lieuA || q) { y += 96; if (lieuA) cell(pad, y, d.p && lieuxDe(d.p).length > 1 ? 'Lieux' : d.isEvent ? 'Lieu principal' : 'Lieu', lieuA); if (q) cell(lieuA ? half : pad, y, np && !nv ? 'Photos' : 'Prévu', q); }
+  // Photos et vidéos : seulement dans « Détail de la prestation » (pas de case en haut, pour éviter la confusion).
+  if (lieuA) { y += 96; cell(pad, y, d.p && lieuxDe(d.p).length > 1 ? 'Lieux' : d.isEvent ? 'Lieu principal' : 'Lieu', lieuA); }
   y += 78; g.fillStyle = '#ededed'; g.fillRect(pad, y, W - 2 * pad, 2);
   const sec = t => { y += 54; g.fillStyle = '#b0102a'; g.font = `700 22px ${FF}`; g.fillText(t.toUpperCase(), pad, y); y -= 8; };
   const sub = t => { y += 32; g.fillStyle = '#8a8a8a'; g.font = `400 22px ${FF}`; g.fillText(fit(t, W - 2 * pad, `400 22px ${FF}`), pad, y); };
@@ -2250,13 +2279,14 @@ async function drawDoc(d, fin) {
     for (const x of Lx) { y += 36; g.fillStyle = '#5c5c5c'; g.font = `400 24px ${FF}`; g.fillText(fit('• ' + x, W - 2 * pad - 250, g.font), pad + 250, y); } } }
   if (d.items.length) {
     sec(d.isEvent ? (fin ? 'Ce qui était compris' : 'Ce qui est compris') : 'Détail de la prestation');
+    if (q) line('Prévu : ' + q, '');
     for (const it of d.items) { line(it.t, d.sansPrix || !num(it.p) ? '' : F_(it.p)); if (it.s) sub(it.s); }
-  } else if (d.prixBase || d.prestation) {
+  } else if (d.prixBase || d.prestation || q) {
     sec('Détail de la prestation');
-    line([d.prestation, np ? np + ' photo' + (np > 1 ? 's' : '') : '', nv ? nv + ' vidéo' + (nv > 1 ? 's' : '') : ''].filter(Boolean).join(' · '), d.prixBase ? F_(d.prixBase) : '');
+    line([d.prestation, q].filter(Boolean).join(' · ') || 'Prestation', d.prixBase ? F_(d.prixBase) : '');
   }
   if (fin && d.suppSum) line('Photos supplémentaires · ' + d.suppPlus + ' photo' + (d.suppPlus > 1 ? 's' : ''), F_(d.suppSum));
-  if (d.du && (d.items.length > 1 || d.suppSum)) { hr(); line(d.suppSum && !fin ? 'Total, photos en plus comprises' : 'Total', F_(d.du), true); }
+  if (d.du && !dev && (d.items.length > 1 || d.suppSum)) { hr(); line(d.suppSum && !fin ? 'Total, photos en plus comprises' : 'Total', F_(d.du), true); }
   if (fin) {
     const L = livsOf(d.p || {}); if (L.length) {
       sec('Ce qui a été livré');
@@ -2284,14 +2314,16 @@ async function drawDoc(d, fin) {
   }
   const box = (t1, t2, bg, col) => { y += 36; const bh = 86; g.fillStyle = bg; g.beginPath(); g.roundRect ? g.roundRect(pad, y, W - 2 * pad, bh, 16) : g.rect(pad, y, W - 2 * pad, bh); g.fill(); g.fillStyle = col === '#b0102a' ? '#111' : col; g.font = `700 32px ${FF}`; g.fillText(t1, pad + 26, y + 55); g.textAlign = 'right'; g.fillStyle = col; g.font = `700 40px ${FF}`; g.fillText(t2, W - pad - 26, y + 58); g.textAlign = 'left'; y += bh; };
   if (fin) box('Prestation soldée et livrée', 'Terminé ✓', '#e9f5ee', '#1d6b3c');
+  else if (dev) { if (d.du) box('Montant total', F_(d.du), '#f2f2f2', '#111'); }
   else if (d.aPrix) box('Reste à payer', d.reste ? F_(d.reste) : '0 F ✓', '#f2f2f2', d.reste ? '#b0102a' : '#1d6b3c');
-  if (!fin) { const tag = !d.aPrix ? 'Paiement reçu' : d.reste === 0 ? 'Prestation soldée' : d.date && d.date >= today() ? (d.isEvent ? 'Événement confirmé' : 'Rendez-vous confirmé') : 'Paiement enregistré';
-    y += 44; g.font = `600 24px ${FF}`; const tw = g.measureText(tag).width + 40; const ok = d.reste === 0 && d.aPrix;
+  if (!fin) { const tag = dev ? "Devis · ce n'est pas un reçu de paiement" : !d.aPrix ? 'Paiement reçu' : d.reste === 0 ? 'Prestation soldée' : d.date && d.date >= today() ? (d.isEvent ? 'Événement confirmé' : 'Rendez-vous confirmé') : 'Paiement enregistré';
+    y += 44; g.font = `600 24px ${FF}`; const tw = g.measureText(tag).width + 40; const ok = !dev && d.reste === 0 && d.aPrix;
     g.fillStyle = ok ? '#e9f5ee' : '#fcebeb'; g.beginPath(); g.roundRect ? g.roundRect(pad, y, tw, 46, 14) : g.rect(pad, y, tw, 46); g.fill(); g.fillStyle = ok ? '#1d6b3c' : '#791f1f'; g.fillText(tag, pad + 20, y + 31); y += 46; }
   y += 52; g.fillStyle = '#5c5c5c'; g.font = `400 24px ${FF}`;
   const lv = d.p && d.p.livraison && !fin ? ' Livraison prévue le ' + dLy(d.p.livraison).replace(/\.$/, '') + '.' : '';
-  g.fillText(fin ? 'Merci pour votre confiance. Au plaisir de vous retrouver pour vos prochains moments.' : d.reste > 0 ? (d.date && d.date >= today() ? 'Le reste est à régler le jour de la séance. Merci pour votre confiance.' : 'Le reste est à régler avant la livraison. Merci pour votre confiance.') : 'Merci pour votre confiance.' + lv, pad, y);
-  if (d.code && !fin && d.code !== d.no) { y += 40; g.fillText('Code à rappeler pour les paiements : ' + d.code, pad, y); }
+  g.fillText(dev ? 'Ce devis présente tout ce qui est prévu. Merci pour votre confiance.' + lv : fin ? 'Merci pour votre confiance. Au plaisir de vous retrouver pour vos prochains moments.' : d.reste > 0 ? (d.date && d.date >= today() ? 'Le reste est à régler le jour de la séance. Merci pour votre confiance.' : 'Le reste est à régler avant la livraison. Merci pour votre confiance.') : 'Merci pour votre confiance.' + lv, pad, y);
+  if (dev) {}
+  else if (d.code && !fin && d.code !== d.no) { y += 40; g.fillText('Code à rappeler pour les paiements : ' + d.code, pad, y); }
   else if (d.code && !fin) { y += 40; g.fillText('Rappelez ce numéro de reçu pour vos prochains paiements.', pad, y); }
   const ch = y + 50, H = ch + 66;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const k2 = cv.getContext('2d');
@@ -2320,6 +2352,14 @@ async function buildBon(p) {
   const r = await drawDoc(d, true);
   const txt = `Bonjour ${d.client}, voici votre bon de fin de prestation PrinceA Studio (${d.no}) : tout est réglé et livré. Merci pour votre confiance. PrinceA Studio, Osez Briller.`;
   return {...r, name:`Bon de fin ${d.no} ${String(d.client).replace(/[^\p{L}\p{N} _.-]/gu, '')}.pdf`, d, txt, wa:waNum(d.wa || d.tel), waAff:telAff(d.wa || d.tel)};
+}
+async function buildDevis(p, total) {
+  const JJ = lieuxDe(p).length > 1 ? joursOf(p).map(j => ({...j, lieu:lieuJ(p, j)})) : joursOf(p);
+  const d = {...recuInfo({client:p.client, tel:p.tel, wa:p.wa, progId:p.id}), emis:new Date().toLocaleDateString('fr-FR'), code:'', prix:total, prixBase:total, du:total, paye:0, reste:total, aPrix:total > 0, suppPlus:0, suppSum:0, isEvent:p.type === 'evenement', items:(p.items || []).filter(it => String(it.t || '').trim()), sansPrix:!!p.sansPrix, jours:JJ, hist:[], p, mode:''};
+  d.no = 'DEV-' + new Date().getFullYear() + '-' + String(p.id).slice(-5).toUpperCase();
+  const r = await drawDoc(d, false, true);
+  const txt = `Bonjour ${d.client}, voici votre devis PrinceA Studio (${d.no}).${d.prestation ? '\n' + d.prestation : ''}${d.date ? '\nRendez-vous : ' + dLy(d.date) + (d.heure ? ' à ' + hL(d.heure) : '') : ''}${total ? '\nMontant total : ' + F_(total) : ''}\nCe devis n'est pas un reçu de paiement. Merci pour votre confiance. PrinceA Studio, Osez Briller.`;
+  return {...r, name:`Devis ${d.no} ${String(d.client).replace(/[^\p{L}\p{N} _.-]/gu, '')}.pdf`, d, txt, wa:waNum(d.wa || d.tel), waAff:telAff(d.wa || d.tel)};
 }
 async function openRecu(id) { const o = S.ops.find(x => x.id === id); if (!recuOk(o)) return false; UI.rv = {opId:id, ok:false, edit:null}; UI.recuDoc = null; S.view = 'recu'; render(); scrollTo(0, 0); return true; }
 function vRecu() {
@@ -2361,7 +2401,7 @@ function vRecu() {
     <div class="card"><h2>1. Le client</h2>${L('Nom', esc(d.client) || '<b>manquant</b>', !d.client)}${L('Téléphone (sur le reçu)', tp ? esc(tp.aff) + (tp.ok ? ' <span class="note">(' + esc(tp.pays) + ')</span>' : ' ⚠') : '<b>manquant</b>', !tp || !tp.ok)}${L('WhatsApp', d.wa ? esc(wp ? wp.aff : d.wa) + (wp && wp.ok ? '' : ' ⚠') : '<span class="note">même numéro que le téléphone</span>', d.wa && !(wp && wp.ok))}
       ${ed === 'client' ? fClient : btn('client', 'Corriger le client')}</div>
     <div class="card"><h2>2. Son programme</h2>${L('Prestation', esc(d.prestation) || '<b>manquante</b>', !d.prestation)}${pjJ ? L(pjJ.length > 1 ? 'Jours (' + pjJ.length + ')' : 'Au programme', pjJ.map(j => '<b>' + esc(dLy(j.date)) + '</b> · ' + esc(plage(j)) + (j.note ? ' · <b>' + esc(j.note) + '</b>' : '') + (lignesJour(j).length ? lignesJour(j).map(x => '<br><span class="note">· ' + esc(x) + '</span>').join('') : '<br><span class="note" style="color:#b0102a">· aucun nombre de photos ni de vidéos pour ce jour</span>')).join('<br>')) + L(lieuxDe(prog).length > 1 ? 'Lieux' : 'Lieu', lieuxDe(prog).length > 1 ? 'un lieu par jour (voir ci-dessus)' : esc(d.lieu) || '<span class="note">non indiqué</span>') + L('Prévu en tout', esc(qte_) || '<span class="note">non indiqué</span>') : ''}${pjJ ? '' : `${L('Rendez-vous', d.date ? esc(dLy(d.date)) + (d.heure ? ' · ' + esc(hL(d.heure)) : '') + (d.nJours > 1 ? ' <span class="note">(' + d.nJours + ' jours, jusqu\'au ' + esc(dLy(d.dateFin)) + ')</span>' : '') : (o.st === 'reste' ? '<span class="note">non indiqué</span>' : '<b>date manquante</b>'), !d.date && o.st !== 'reste')}${L('Lieu', esc(d.lieu) || '<span class="note">non indiqué</span>')}${L('Prévu', esc(qte_) || '<span class="note">non indiqué</span>')}`}
-      ${pjJ ? (ed ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(prog.id)}" data-ret="${esc(o.id)}">Corriger le programme (tous les jours)</button></div>`) : ed === 'prog' ? fProg : prog ? btn('prog', 'Corriger le programme') : '<p class="note">Pas de programme lié à ce paiement.</p>'}</div>
+      ${pjJ ? (ed ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(prog.id)}" data-ret="${esc(o.id)}">Corriger le programme (tous les jours)</button></div>`) : ed === 'prog' ? fProg : prog ? btn('prog', 'Corriger le programme') : '<p class="note">Pas de programme lié à ce paiement.</p>'}${prog && prog.id && !ed ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="devisOpen" data-id="${esc(prog.id)}">Faire le devis</button></div>` : ''}</div>
     <div class="card"><h2>3. Le paiement</h2>${d.aPrix && d.prix ? L('Montant de la prestation', F_(d.prix)) : ''}${L(d.label, F_(d.recu))}${L('Mode de paiement', esc(d.mode))}${d.aPrix ? L('Reste à payer', F_(d.reste)) : ''}
       ${ed === 'pay' ? fPay : btn('pay', admin() ? 'Annuler et ressaisir le paiement' : 'Signaler une erreur sur le paiement')}</div>
     ${hist ? `<div class="card"><h2>Corrections faites</h2>${hist}</div>` : ''}
