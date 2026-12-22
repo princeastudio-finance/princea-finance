@@ -120,7 +120,8 @@ Pas de nouveau champ de programme pour l'équipe technique (règles 1.15.0 incha
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.15.1 sur une vraie journée (paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours, (paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
+- Tester la 1.15.1 sur une vraie journée (paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+  paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
 - Raccourci MoMo iPhone : mis de côté pour l'instant par Prince ; Canal Box (SMS à ajouter quand Prince envoie
