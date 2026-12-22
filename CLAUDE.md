@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.15.1** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.15.2** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -114,13 +114,17 @@ Le solde de départ du 1er pointage reste dans « Écarts à imputer » (choix d
 « Paiement de reste » transformé en premier paiement si le programme n'a pas de prix. « Photos prévues au départ » enregistrées
 dans le programme (`nbPhotos`) ; photos supplémentaires (`photosSel` − prévues) proposées dès le premier paiement (`spOk`).
 Pas de nouveau champ de programme pour l'équipe technique (règles 1.15.0 inchangées).
+1.15.2 (22/12/2026) : **un lieu par jour** (`jours[].lieu`, case « Lieu ce jour-là » dans le programme et la saisie,
+`lieuJ`, `lieuxDe`), affiché dans le détail, le planning, la vérification, le reçu et le bon de fin (« Lieux : Plusieurs
+(voir les dates) ») ; le programme créé depuis la saisie prend le lieu du jour 1 au lieu de « Studio ». Le reçu exige toujours
+la case Téléphone : si le client n'a qu'un WhatsApp, recopier le numéro dans Téléphone (choix de Prince).
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.15.1 sur une vraie journée (paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Tester la 1.15.2 sur une vraie journée (lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
