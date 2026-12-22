@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.15.5";
+const VERSION = "1.15.6";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -2266,12 +2266,15 @@ async function drawDoc(d, fin, dev) {
   else cell(half, y, d.date ? (d.isEvent ? 'Date' : 'Séance du') : 'Code à rappeler', d.date ? dLy(d.date) + (d.heure ? ' · ' + hL(d.heure) : '') : (d.code || '—'));
   const np = num(d.nbPhotos), nv = num(d.nbVideos);
   const qp = np ? (d.suppPlus ? `${np} photos prévues + ${d.suppPlus} en plus = ${np + d.suppPlus} photos` : `${np} photo${np > 1 ? 's' : ''}`) : (d.suppPlus ? `${d.suppPlus} photo${d.suppPlus > 1 ? 's' : ''} en plus` : '');
-  const q = [qp, nv ? nv + ' vidéo' + (nv > 1 ? 's' : '') : ''].filter(Boolean).join(' + ');
+  const qp2 = np ? (d.suppPlus ? `${np} photos prévues + ${d.suppPlus} photo${d.suppPlus > 1 ? 's' : ''} supplémentaire${d.suppPlus > 1 ? 's' : ''} = ${np + d.suppPlus} photos` : qp) : qp;
+  const qL = [qp2, nv ? nv + ' vidéo' + (nv > 1 ? 's' : '') : ''].filter(Boolean); // une ligne par quantité (photos, puis vidéos)
+  const q = qL.join(' + ');
   const lieuA = d.p && lieuxDe(d.p).length > 1 ? 'Plusieurs (voir les dates)' : d.p && lieuxDe(d.p).length === 1 && (d.jours || []).length > 1 ? lieuxDe(d.p)[0] : d.lieu;
   // Photos et vidéos : seulement dans « Détail de la prestation » (pas de case en haut, pour éviter la confusion).
   if (lieuA) { y += 96; cell(pad, y, d.p && lieuxDe(d.p).length > 1 ? 'Lieux' : d.isEvent ? 'Lieu principal' : 'Lieu', lieuA); }
   y += 78; g.fillStyle = '#ededed'; g.fillRect(pad, y, W - 2 * pad, 2);
   const sec = t => { y += 54; g.fillStyle = '#b0102a'; g.font = `700 22px ${FF}`; g.fillText(t.toUpperCase(), pad, y); y -= 8; };
+  const bul = t => { y += 38; g.fillStyle = '#5c5c5c'; g.font = `400 25px ${FF}`; g.fillText(fit('• ' + t, W - 2 * pad - 20, `400 25px ${FF}`), pad + 20, y); };
   const sub = t => { y += 32; g.fillStyle = '#8a8a8a'; g.font = `400 22px ${FF}`; g.fillText(fit(t, W - 2 * pad, `400 22px ${FF}`), pad, y); };
   const line = (k, v, b, col) => { y += 48; g.fillStyle = '#5c5c5c'; g.font = `400 27px ${FF}`; g.fillText(fit(k, W - 2 * pad - 260, `400 27px ${FF}`), pad, y); g.textAlign = 'right'; g.fillStyle = col || '#111'; g.font = `${b ? 700 : 500} 27px ${FF}`; g.fillText(v || '', W - pad, y); g.textAlign = 'left'; };
   const hr = () => { y += 22; g.fillStyle = '#ededed'; g.fillRect(pad, y, W - 2 * pad, 2); };
@@ -2280,11 +2283,12 @@ async function drawDoc(d, fin, dev) {
     for (const x of Lx) { y += 36; g.fillStyle = '#5c5c5c'; g.font = `400 24px ${FF}`; g.fillText(fit('• ' + x, W - 2 * pad - 250, g.font), pad + 250, y); } } }
   if (d.items.length) {
     sec(d.isEvent ? (fin ? 'Ce qui était compris' : 'Ce qui est compris') : 'Détail de la prestation');
-    if (q) line('Prévu : ' + q, '');
+    if (qL.length) { line('Prévu', ''); for (const x of qL) bul(x); }
     for (const it of d.items) { line(it.t, d.sansPrix || !num(it.p) ? '' : F_(it.p)); if (it.s) sub(it.s); }
   } else if (d.prixBase || d.prestation || q) {
     sec('Détail de la prestation');
-    line([d.prestation, q].filter(Boolean).join(' · ') || 'Prestation', d.prixBase ? F_(d.prixBase) : '');
+    line(d.prestation || (qL.length ? qL.shift() : 'Prestation'), d.prixBase ? F_(d.prixBase) : '');
+    for (const x of qL) bul(x);
   }
   if (fin && d.suppSum) line('Photos supplémentaires · ' + d.suppPlus + ' photo' + (d.suppPlus > 1 ? 's' : ''), F_(d.suppSum));
   if (d.du && !dev && (d.items.length > 1 || d.suppSum)) { hr(); line(d.suppSum && !fin ? 'Total, photos en plus comprises' : 'Total', F_(d.du), true); }

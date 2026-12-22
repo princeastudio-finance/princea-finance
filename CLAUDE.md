@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.15.5** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.15.6** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -133,13 +133,16 @@ Le grand logo pâle (image `LOGO_N`) garde « PrinceA Studio » tant que Prince 
 aujourd'hui 0 / Créance enregistrée », vérification « Aucun argent reçu : rien n'est réparti ». Prélèvements et répartition
 se font au paiement après la séance (« Paiement du programme » ou « Paiement de reste »). Boutons WhatsApp inchangés
 (choix de Prince : le bouton avec le numéro envoie le texte, le bouton vert envoie le PDF).
+1.15.6 (22/12/2026) : « Détail de la prestation » sur plusieurs lignes : la prestation et son prix sur la 1re ligne, puis
+une ligne par quantité en dessous (`qL`, `bul`) : « • 10 photos prévues + 10 photos supplémentaires = 20 photos », « • 3 vidéos ».
+Avant, tout tenait sur une ligne coupée par « … ». Avec « ce qui est compris » : ligne « Prévu » puis les mêmes lignes.
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.15.5 sur une vraie journée (réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Tester la 1.15.6 sur une vraie journée (réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
