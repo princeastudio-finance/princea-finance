@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.15.2";
+const VERSION = "1.15.3";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -659,6 +659,7 @@ function render() {
   <nav class="tabs" aria-label="Onglets">${nav.map(([k, l]) => `<a href="#" data-a="nav" data-v="${k}" class="${isOn(k) ? 'on' : ''}">${ICON[k]}<span>${l === "Aujourd'hui" ? 'Accueil' : l === 'Mon espace' ? 'Espace' : l}</span></a>`).join('')}</nav>
   </div>`;
   if (v === 'saisir' && F && F.step === 'form') refreshForm();
+  if (v === 'progForm') pfPhWarn();
   if (v === 'cloture') refreshCloture();
 }
 
@@ -963,7 +964,7 @@ function refreshForm() {
       const x = SP(F);
       const r0 = F.st === 'reste' ? resteDe(F.client) : num(F.prix), pv = prevuSaisie(F).ph, sel = lie ? num(lie.photosSel) : 0;
       $('#spInfo').innerHTML = F.sp_on ? (sel && pv && F.st !== 'reste' ? `${sel} photos sélectionnées${lie.livPar ? ' (noté par ' + esc(lie.livPar) + ')' : ''}, ${pv} prévues au départ. ` : '') + `Photos en plus : <b>${F_(x.tot)}</b> · ${F.st === 'reste' ? 'reste de la séance' : 'prix de la séance'} : ${F_(r0)} · <b>à payer en tout : ${F_(x.tot + r0)}</b>` : ''; }
-    const pt = $('#pvTot'); if (pt) { const pv = prevuSaisie(F); setH(pt, pv.ph || pv.vid ? `En tout : <b>${qteJour(pv)}</b>${pv.parJour ? ' (somme des jours)' : ''}` : (F.jx || []).length ? 'Indique les photos et vidéos prévues dans chaque jour.' : 'Indique les photos et vidéos prévues ce jour-là.'); }
+    const pt = $('#pvTot'); if (pt) { const pv = prevuSaisie(F); setH(pt, pv.ph || pv.vid ? `En tout : <b>${qteJour(pv)}</b>${pv.parJour ? ' (somme des jours)' : ''}${(n => pv.parJour && pv.ph && n ? `<br><span style="color:#b0102a">${n} jour${n > 1 ? 's' : ''} sans nombre de photos : ${n > 1 ? 'ils ne comptent' : 'il ne compte'} pas dans le total ni sur le reçu.</span>` : '')(joursSaisie(F).filter(j => !num(j.ph)).length)}` : (F.jx || []).length ? 'Indique les photos et vidéos prévues dans chaque jour.' : 'Indique les photos et vidéos prévues ce jour-là.'); }
     // Type d'entrée changé : une proposition automatique de l'ancien type ne reste pas.
     if (!F.touched.photos && F._phSt !== F.st) { if (F._phAuto) { F.photos = ''; F._phAuto = false; const ph = $('#photos'); if (ph) ph.value = ''; if (!F.touched.manuel) { F.manuel = ''; const m = $('#manuel'); if (m) m.value = ''; } } F._phSt = F.st; }
     const setPh = prop => { if (!F.touched.photos && F.photos !== prop) { F.photos = prop; F._phAuto = true; const ph = $('#photos'); if (ph && document.activeElement !== ph) ph.value = F.photos; if (!F.touched.manuel) { F.manuel = num(F.photos) > 0 ? String(P().manuelDefaut) : ''; const m = $('#manuel'); if (m && document.activeElement !== m) m.value = F.manuel; } } };
@@ -1631,6 +1632,8 @@ function prevuSaisie(o) {
 const qteJour = j => [num(j.ph) ? num(j.ph) + ' photo' + (num(j.ph) > 1 ? 's' : '') : '', num(j.vid) ? num(j.vid) + ' vidéo' + (num(j.vid) > 1 ? 's' : '') : ''].filter(Boolean).join(' + ');
 // Ce qui est prévu un jour : photos et vidéos (nombre + détails), puis les lignes libres (désignation, nombre, détails).
 const cleanX = x => (x || []).map(l => ({t:String(l.t || '').trim(), n:num(l.n) ? String(num(l.n)) : '', d:String(l.d || '').trim()})).filter(l => l.t || l.n || l.d);
+function pfPhWarn() { const E = [...document.querySelectorAll('[id^=pfj_ph_]')].filter(e => /^pfj_ph_\d+$/.test(e.id)), any = E.some(e => num(e.value));
+  for (const e of E) { const w = $('#pfj_phw_' + e.id.slice(7)); if (w) w.hidden = !(any && !num(e.value)); } }
 function lignesJour(j) {
   if (!j) return [];
   const a = (n, s, S_, d) => num(n) || d ? [num(n) ? num(n) + ' ' + s + (num(n) > 1 ? 's' : '') : S_, d].filter(Boolean).join(' · ') : '';
@@ -1794,7 +1797,7 @@ function vProg() {
 function vProgForm() {
   const f = UI.pf || {};
   const v = k => esc(f[k] ?? '');
-  return `<a href="#" class="note" data-a="${f.id ? 'progOpen' : 'nav'}" data-v="programmes" data-id="${esc(f.id || '')}">‹ Retour</a>
+  return `${UI.pfRet ? `<a href="#" class="note" data-a="pfRetRecu">‹ Retour au reçu</a>` : `<a href="#" class="note" data-a="${f.id ? 'progOpen' : 'nav'}" data-v="programmes" data-id="${esc(f.id || '')}">‹ Retour</a>`}
   <h1 class="t" style="margin-top:8px">${f.id ? 'Modifier le programme' : 'Nouveau programme'}</h1>
   ${f.conflits && f.conflits.length ? `<div class="warn" style="margin-bottom:12px"><b>Attention, quelqu'un de l'équipe est déjà pris :</b><br>${f.conflits.map(x => `${esc(x.communs.join(', '))} · ${esc(dLy(x.date))} ${esc(plage(x.k))} avec « ${esc(x.p.client)}${x.p.prestation ? ' · ' + esc(x.p.prestation) : ''} »`).join('<br>')}<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="pfFix">Je corrige</button><button class="btn sm p" data-a="progSaveForce">Enregistrer quand même</button></div></div>` : ''}
   <div class="cols"><form id="pform" class="card stack" onsubmit="return false" autocomplete="off">
@@ -1809,6 +1812,7 @@ function vProgForm() {
       <label class="fld">${f.type === 'evenement' ? "Type d'événement ce jour-là" : "Ce qu'il y a à faire ce jour-là"} (optionnel)<input id="pfj_note_${i}" value="${esc(j.note || '')}" placeholder="ex. dot et photos de famille, cérémonie, soirée…"></label>
       ${f.jours.length > 1 || f.type === 'evenement' ? `<label class="fld" style="margin-top:8px">Lieu ce jour-là (optionnel)<input id="pfj_lieu_${i}" value="${esc(j.lieu || '')}" placeholder="${esc(f.lieu ? 'sinon : ' + f.lieu : 'ex. au studio, chez le client, hôtel…')}"></label>` : ''}
       ${f.jours.length > 1 || f.type === 'evenement' ? `<div style="margin-top:8px">${lignesJourForm(j, k => `pfj_${k}_${i}`, i, 'pfl')}</div>` : ''}
+      ${f.jours.length > 1 || f.type === 'evenement' ? `<p class="note" id="pfj_phw_${i}" style="color:#b0102a;margin:6px 0 0" hidden>Ce jour n'a pas de nombre de photos : il ne compte pas dans le total ni sur le reçu. Mets-le dans « Photos » (laisse vide s'il n'y a pas de photos ce jour-là).</p>` : ''}
       ${f.jours.length > 1 ? `<button class="btn sm g" data-a="pfjDel" data-i="${i}" style="margin-top:6px">Retirer ce jour</button>` : ''}</div>`).join('')}
     ${f.per ? `<div style="border:1px dashed var(--edge);border-radius:12px;padding:10px" class="stack"><div class="grid2"><label class="fld">Du<input id="pfp_du" type="date"></label><label class="fld">Au<input id="pfp_au" type="date"></label></div><div class="grid2"><label class="fld">De<input id="pfp_de" type="time"></label><label class="fld">À<input id="pfp_a" type="time"></label></div><div class="btns"><button class="btn sm d" data-a="pfpOk">Ajouter ces jours</button><button class="btn sm g" data-a="pfPer">Annuler</button></div></div>` : ''}
     <div class="btns"><button class="btn sm g" data-a="pfjAdd">+ Ajouter un jour</button><button class="btn sm g" data-a="pfPer">+ Ajouter une période (du… au…)</button></div></div>
@@ -2064,7 +2068,7 @@ const PA = {
   pday: t => { UI.pday = t.dataset.v; render(); },
   progOpen: t => { UI.prog = t.dataset.id; UI.rep = null; S.view = 'prog'; render(); scrollTo(0, 0); },
   progNew: () => { UI.pf = {type:'studio', lieu:'Studio', jours:[{date:UI.pday || today(), debut:'', fin:''}], equipe:[]}; S.view = 'progForm'; render(); scrollTo(0, 0); },
-  progEdit: t => { const p = S.progs.find(x => x.id === t.dataset.id); UI.pf = clean(p); UI.pf.jours = clean(joursOf(p)); if (!UI.pf.jours.length) UI.pf.jours = [{date:'', debut:'', fin:''}]; S.view = 'progForm'; render(); scrollTo(0, 0); },
+  progEdit: t => { UI.pfRet = t.dataset.ret || null; const p = S.progs.find(x => x.id === t.dataset.id); UI.pf = clean(p); UI.pf.jours = clean(joursOf(p)); if (!UI.pf.jours.length) UI.pf.jours = [{date:'', debut:'', fin:''}]; S.view = 'progForm'; render(); scrollTo(0, 0); },
   pfAdd: t => { const f = readPF(); if (!f.equipe.some(x => norm(x) === norm(t.dataset.n))) f.equipe.push(t.dataset.n); render(); },
   psupp: async t => { const p = S.progs.find(x => x.id === t.dataset.id); const q = {suppFacture:true, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:photosSupp(p) + ' photos supplémentaires facturées'}]}; await DB.update('progs', p.id, q); Object.assign(p, q); await log('Photos supplémentaires facturées', p.client); render(); },
   pjour: async t => { const p = S.progs.find(x => x.id === t.dataset.id); await progStep(p, 'jourfait', {date:t.dataset.d}); toast('Jour noté comme fait ✓'); render(); },
@@ -2115,6 +2119,7 @@ const PA = {
       if (rep) d.absent = false;
       d.etapes = [...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:rep}];
       await DB.update('progs', p.id, d); Object.assign(p, d); await log('Programme modifié', d.client); UI.prog = p.id; S.view = 'prog';
+      if (UI.pfRet) { const r = UI.pfRet; UI.pfRet = null; UI.pf = null; toast('Programme enregistré · reçu mis à jour'); if (await openRecu(r)) return; render(); return; }
     } else {
       const p = {id:uid(), ...d, ...(num(f.dit) > 0 && !staff() ? {decls:[{montant:num(f.dit), mode:'', dit:true, par:S.me.email, parNom:S.me.nom, quand:nowISO(), ok:false}]} : {}), code:'', opId:'', statut:'prevu', reprises:0, aPayer:!staff(), creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO()}]};
       await DB.add('progs', p); S.progs.push(p); await log('Programme créé', `${d.client}${d.date ? ' · ' + dLy(d.date) : ''}`); UI.pday = d.date || UI.pday; S.view = 'programmes';
@@ -2173,9 +2178,10 @@ function recuProg(o) { const orig = recuOrig(o); return (o.progId && S.progs.fin
 function recuInfo(o) {
   const orig = recuOrig(o) || {}, p = recuProg(o) || {}, fx = {};
   const pick = k => fx[k] ?? (p[k] || o[k] || orig[k] || '');
+  const JS = joursOf(p), parJ = JS.length > 1 || (p.type === 'evenement' && JS.length === 1), sJ = k => parJ ? JS.reduce((t, j) => t + num(j[k]), 0) : 0;
   return {client:fx.client ?? (p.client || o.client || ''), tel:pick('tel'), wa:pick('wa'), prestation:fx.prestation ?? (p.prestation || o.prestation || orig.prestation || ''),
     nJours:joursOf(p).length, dateFin:(joursOf(p).slice(-1)[0] || {}).date || '', date:fx.date ?? (p.date || o.rdvDate || orig.rdvDate || ''), heure:fx.heure ?? (p.heure || o.rdvHeure || orig.rdvHeure || ''), lieu:fx.lieu ?? (p.lieu || ''),
-    nbPhotos:fx.nbPhotos ?? (num(o.photosAff) || num(o.photosPrevues) || num(p.nbPhotos) || (o.st !== 'reste' && num(o.photos)) || ''), nbVideos:fx.nbVideos ?? (num(p.nbVideos) || num(o.videosPrevues) || ''), payeur:o.payeur || '', payeurTel:o.payeurTel || '', prog:p.id ? p : null};
+    nbPhotos:fx.nbPhotos ?? (sJ('ph') || num(o.photosAff) || num(o.photosPrevues) || num(p.nbPhotos) || (o.st !== 'reste' && num(o.photos)) || ''), nbVideos:fx.nbVideos ?? (sJ('vid') || num(p.nbVideos) || num(o.videosPrevues) || ''), payeur:o.payeur || '', payeurTel:o.payeurTel || '', prog:p.id ? p : null};
 }
 function recuManque(o, i) {
   const m = [];
@@ -2325,6 +2331,7 @@ function vRecu() {
   const tp = phone(d.tel), wp = phone(d.wa);
   const qte_ = qteJour({ph:d.nbPhotos, vid:d.nbVideos});
   const btn = (k, l) => ed ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="rvEdit" data-k="${k}">${l}</button></div>`;
+  const pjJ = prog && prog.id && (joursOf(prog).length > 1 || prog.type === 'evenement') && joursOf(prog).length ? joursOf(prog) : null;
   const cancel = `<button class="btn g" data-a="rvEdit" data-k="">Annuler</button>`;
   const fClient = `<form id="rvform" class="stack" onsubmit="return false" autocomplete="off" style="margin-top:10px">
     <label class="fld">Nom du client (la personne qui réserve)<input id="rv_client" value="${esc(d.client)}"></label>
@@ -2353,8 +2360,8 @@ function vRecu() {
     ${d.payeur || d.payeurTel ? `<div class="warn" style="background:var(--ambbg);color:var(--amb);border-color:transparent"><b>Payé par (SMS MoMo) :</b> ${esc(d.payeur || 'nom masqué')}${d.payeurTel ? ' · ' + esc(d.payeurTel) : ''}<br><span class="note">Gardé pour la trace. N'apparaît pas sur le reçu.</span></div>` : ''}
     <div class="card"><h2>1. Le client</h2>${L('Nom', esc(d.client) || '<b>manquant</b>', !d.client)}${L('Téléphone (sur le reçu)', tp ? esc(tp.aff) + (tp.ok ? ' <span class="note">(' + esc(tp.pays) + ')</span>' : ' ⚠') : '<b>manquant</b>', !tp || !tp.ok)}${L('WhatsApp', d.wa ? esc(wp ? wp.aff : d.wa) + (wp && wp.ok ? '' : ' ⚠') : '<span class="note">même numéro que le téléphone</span>', d.wa && !(wp && wp.ok))}
       ${ed === 'client' ? fClient : btn('client', 'Corriger le client')}</div>
-    <div class="card"><h2>2. Son programme</h2>${L('Prestation', esc(d.prestation) || '<b>manquante</b>', !d.prestation)}${L('Rendez-vous', d.date ? esc(dLy(d.date)) + (d.heure ? ' · ' + esc(hL(d.heure)) : '') + (d.nJours > 1 ? ' <span class="note">(' + d.nJours + ' jours, jusqu\'au ' + esc(dLy(d.dateFin)) + ')</span>' : '') : (o.st === 'reste' ? '<span class="note">non indiqué</span>' : '<b>date manquante</b>'), !d.date && o.st !== 'reste')}${L('Lieu', esc(d.lieu) || '<span class="note">non indiqué</span>')}${L('Prévu', esc(qte_) || '<span class="note">non indiqué</span>')}
-      ${ed === 'prog' ? fProg : prog ? btn('prog', 'Corriger le programme') : '<p class="note">Pas de programme lié à ce paiement.</p>'}</div>
+    <div class="card"><h2>2. Son programme</h2>${L('Prestation', esc(d.prestation) || '<b>manquante</b>', !d.prestation)}${pjJ ? L(pjJ.length > 1 ? 'Jours (' + pjJ.length + ')' : 'Au programme', pjJ.map(j => '<b>' + esc(dLy(j.date)) + '</b> · ' + esc(plage(j)) + (j.note ? ' · <b>' + esc(j.note) + '</b>' : '') + (lignesJour(j).length ? lignesJour(j).map(x => '<br><span class="note">· ' + esc(x) + '</span>').join('') : '<br><span class="note" style="color:#b0102a">· aucun nombre de photos ni de vidéos pour ce jour</span>')).join('<br>')) + L(lieuxDe(prog).length > 1 ? 'Lieux' : 'Lieu', lieuxDe(prog).length > 1 ? 'un lieu par jour (voir ci-dessus)' : esc(d.lieu) || '<span class="note">non indiqué</span>') + L('Prévu en tout', esc(qte_) || '<span class="note">non indiqué</span>') : ''}${pjJ ? '' : `${L('Rendez-vous', d.date ? esc(dLy(d.date)) + (d.heure ? ' · ' + esc(hL(d.heure)) : '') + (d.nJours > 1 ? ' <span class="note">(' + d.nJours + ' jours, jusqu\'au ' + esc(dLy(d.dateFin)) + ')</span>' : '') : (o.st === 'reste' ? '<span class="note">non indiqué</span>' : '<b>date manquante</b>'), !d.date && o.st !== 'reste')}${L('Lieu', esc(d.lieu) || '<span class="note">non indiqué</span>')}${L('Prévu', esc(qte_) || '<span class="note">non indiqué</span>')}`}
+      ${pjJ ? (ed ? '' : `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="progEdit" data-id="${esc(prog.id)}" data-ret="${esc(o.id)}">Corriger le programme (tous les jours)</button></div>`) : ed === 'prog' ? fProg : prog ? btn('prog', 'Corriger le programme') : '<p class="note">Pas de programme lié à ce paiement.</p>'}</div>
     <div class="card"><h2>3. Le paiement</h2>${d.aPrix && d.prix ? L('Montant de la prestation', F_(d.prix)) : ''}${L(d.label, F_(d.recu))}${L('Mode de paiement', esc(d.mode))}${d.aPrix ? L('Reste à payer', F_(d.reste)) : ''}
       ${ed === 'pay' ? fPay : btn('pay', admin() ? 'Annuler et ressaisir le paiement' : 'Signaler une erreur sur le paiement')}</div>
     ${hist ? `<div class="card"><h2>Corrections faites</h2>${hist}</div>` : ''}
@@ -2411,6 +2418,7 @@ async function progApresAnnul(o) {
 }
 const RA = {
   recu: t => openRecu(t.dataset.id),
+  pfRetRecu: async () => { const r = UI.pfRet; UI.pfRet = null; UI.pf = null; if (!r || !(await openRecu(r))) { S.view = 'programmes'; render(); } },
   rvEdit: t => { UI.rv.edit = t.dataset.k || null; UI.recuDoc = null; render(); },
   rvClient: () => rvClient(),
   rvProg: () => rvProg(),
@@ -2597,7 +2605,7 @@ document.addEventListener('click', e => {
   const r = f(t);
   if (r && typeof r.then === 'function') { RUN.add(k); if (t.tagName === 'BUTTON') t.disabled = true; r.catch(err => { console.error(err); toast('Erreur : ' + (err.message || err)); }).finally(() => { RUN.delete(k); if (t.isConnected && t.tagName === 'BUTTON') t.disabled = false; }); }
 });
-document.addEventListener('input', e => { crInval(); if (e.target.id === 'cq') { UI.cq = e.target.value; const r = $('#cqR'); if (r) r.innerHTML = cqRes(); } if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); } if (/^c_v\d$/.test(e.target.id)) { UI.cv = UI.cv || {}; UI.cv[PT_ACC[+e.target.id.slice(3)]] = e.target.value; refreshCloture(); const f = $('#' + e.target.id); if (f) f.focus(); } if (/^c_m\d$/.test(e.target.id)) { UI.cm = UI.cm || {}; UI.cm[PT_ACC[+e.target.id.slice(3)]] = e.target.value; } });
+document.addEventListener('input', e => { crInval(); if (S.view === 'progForm' && /^pfj_ph_\d+$/.test(e.target.id || '')) pfPhWarn(); if (e.target.id === 'cq') { UI.cq = e.target.value; const r = $('#cqR'); if (r) r.innerHTML = cqRes(); } if (e.target.closest('#form') && F && S.view === 'saisir') { readForm(e); refreshForm(); } if (/^c_v\d$/.test(e.target.id)) { UI.cv = UI.cv || {}; UI.cv[PT_ACC[+e.target.id.slice(3)]] = e.target.value; refreshCloture(); const f = $('#' + e.target.id); if (f) f.focus(); } if (/^c_m\d$/.test(e.target.id)) { UI.cm = UI.cm || {}; UI.cm[PT_ACC[+e.target.id.slice(3)]] = e.target.value; } });
 document.addEventListener('change', e => {
   crInval();
   if (e.target.dataset && e.target.dataset.who) { const w = $('#' + e.target.dataset.who + 'W'); if (w) w.hidden = e.target.value !== '__autre'; }
