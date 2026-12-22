@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.15.0** (mise en ligne le 21/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.15.1** (mise en ligne le 22/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -106,13 +106,21 @@ conflit d'équipe vérifié à l'enregistrement, clé du raccourci effacée des 
 `sw.js` (ouverture sans réseau, réseau d'abord), reçu à hauteur variable et un seul numéro (code PA). Règles Firebase 1.15.0
 nécessaires (code donné après coup, compteur qui ne descend pas, équipe technique limitée à son travail, grâce réservée à Prince).
 Le solde de départ du 1er pointage reste dans « Écarts à imputer » (choix de Prince).
+1.15.1 (22/12/2026) : saisie sur **plusieurs jours** (`jx`, `joursSaisie`), type d'événement et **lignes par jour**
+(photos, vidéos, autres lignes avec nombre et détails : `jours[].ph/phD/vid/vidD/x`, `lignesJour`), « Prévu pour le client »
+(`photosPrevues`/`videosPrevues`) séparé des « Photos à prélever », « Ce qui est compris » (`items`), reçu avec jours et lignes.
+**Paiement d'un programme sans paiement** (souvent créé par Jean) : rattaché tout seul en tapant le nom (`F.progId`,
+`_autoLie`, bouton « Non, c'est une autre prestation » = `stDelier`), affiché « Paiement du programme » (`stNom`),
+« Paiement de reste » transformé en premier paiement si le programme n'a pas de prix. « Photos prévues au départ » enregistrées
+dans le programme (`nbPhotos`) ; photos supplémentaires (`photosSel` − prévues) proposées dès le premier paiement (`spOk`).
+Pas de nouveau champ de programme pour l'équipe technique (règles 1.15.0 inchangées).
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.15.0 sur une vraie journée (paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
+- Tester la 1.15.1 sur une vraie journée (paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours, (paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
 - Raccourci MoMo iPhone : mis de côté pour l'instant par Prince ; Canal Box (SMS à ajouter quand Prince envoie
