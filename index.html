@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.15.1";
+const VERSION = "1.15.2";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -833,7 +833,7 @@ function vSaisir() {
 }
 function fEntree() {
   const known = creances();
-  if (!F.jx) { const J0 = (F.jours || []).filter(j => j.date); F.jx = J0.slice(1).map(j => ({...j})); if (J0[0] && F.rdvFin === undefined) { F.rdvFin = J0[0].fin || ''; F.rdvNote = J0[0].note || ''; F.rdvPh = J0[0].ph || ''; F.rdvVid = J0[0].vid || ''; F.rdvPhD = J0[0].phD || ''; F.rdvVidD = J0[0].vidD || ''; F.rdvX = (J0[0].x || []).map(l => ({...l})); } }
+  if (!F.jx) { const J0 = (F.jours || []).filter(j => j.date); F.jx = J0.slice(1).map(j => ({...j})); if (J0[0] && F.rdvFin === undefined) { F.rdvFin = J0[0].fin || ''; F.rdvNote = J0[0].note || ''; F.rdvLieu = J0[0].lieu || ''; F.rdvPh = J0[0].ph || ''; F.rdvVid = J0[0].vid || ''; F.rdvPhD = J0[0].phD || ''; F.rdvVidD = J0[0].vidD || ''; F.rdvX = (J0[0].x || []).map(l => ({...l})); } }
   if (!F.rdvX) F.rdvX = [];
   if (F.pv_ph === undefined) { F.pv_ph = F.photosPrevues ? String(F.photosPrevues) : ''; F.pv_vid = F.videosPrevues ? String(F.videosPrevues) : ''; }
   if (!F.si) F.si = (F.items || []).map(it => ({...it}));
@@ -855,9 +855,9 @@ function fEntree() {
   <div class="grid2" data-show="prestation evenement"><label class="fld">Date du rendez-vous (pour le reçu)<input id="rdvDate" type="date" value="${esc(F.rdvDate || '')}"></label>
     <label class="fld">Heure du rendez-vous<input id="rdvHeure" type="time" value="${esc(F.rdvHeure || '')}"></label></div>
   <div data-show="prestation evenement" class="stack" style="gap:8px">${(() => { const p1 = F.jx.length ? 'Jour 1 · ' : '';
-      const b = `<div class="grid2"><label class="fld">${p1}heure de fin (optionnel)<input id="rdvFin" type="time" value="${esc(F.rdvFin || '')}"></label><label class="fld">${p1}type d'événement (optionnel)<input id="rdvNote" value="${esc(F.rdvNote || '')}" placeholder="ex. dot, mairie, soirée"></label></div>${lignesJourForm({ph:F.rdvPh, phD:F.rdvPhD, vid:F.rdvVid, vidD:F.rdvVidD, x:F.rdvX}, k => ({ph:'rdvPh', phD:'rdvPhD', vid:'rdvVid', vidD:'rdvVidD'})[k] || 'rdx_' + k, 'r', 'sjl')}`;
+      const b = `<div class="grid2"><label class="fld">${p1}heure de fin (optionnel)<input id="rdvFin" type="time" value="${esc(F.rdvFin || '')}"></label><label class="fld">${p1}type d'événement (optionnel)<input id="rdvNote" value="${esc(F.rdvNote || '')}" placeholder="ex. dot, mairie, soirée"></label></div><label class="fld">${p1}lieu (optionnel)<input id="rdvLieu" value="${esc(F.rdvLieu || '')}" placeholder="ex. au studio, chez le client à Fidjrossè, salle…"></label>${lignesJourForm({ph:F.rdvPh, phD:F.rdvPhD, vid:F.rdvVid, vidD:F.rdvVidD, x:F.rdvX}, k => ({ph:'rdvPh', phD:'rdvPhD', vid:'rdvVid', vidD:'rdvVidD'})[k] || 'rdx_' + k, 'r', 'sjl')}`;
       return F.jx.length ? `<div class="stack" style="gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px">${b}</div>` : `<div data-show="evenement" class="stack" style="gap:8px">${b}</div>`; })()}
-    ${F.jx.map((j, i) => `<div class="stack" style="gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px"><div class="grid2"><label class="fld">Jour ${i + 2} · date<input id="sjx_date_${i}" type="date" value="${esc(j.date || '')}"></label><div class="grid2"><label class="fld">De<input id="sjx_debut_${i}" type="time" value="${esc(j.debut || '')}"></label><label class="fld">À<input id="sjx_fin_${i}" type="time" value="${esc(j.fin || '')}"></label></div></div><label class="fld">Type d'événement ce jour-là (optionnel)<input id="sjx_note_${i}" value="${esc(j.note || '')}" placeholder="ex. mairie et église, soirée"></label>${lignesJourForm(j, k => `sjx_${k}_${i}`, i, 'sjl')}<div class="btns"><button class="btn sm g" data-a="sjDel" data-i="${i}">Retirer ce jour</button></div></div>`).join('')}
+    ${F.jx.map((j, i) => `<div class="stack" style="gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px"><div class="grid2"><label class="fld">Jour ${i + 2} · date<input id="sjx_date_${i}" type="date" value="${esc(j.date || '')}"></label><div class="grid2"><label class="fld">De<input id="sjx_debut_${i}" type="time" value="${esc(j.debut || '')}"></label><label class="fld">À<input id="sjx_fin_${i}" type="time" value="${esc(j.fin || '')}"></label></div></div><label class="fld">Type d'événement ce jour-là (optionnel)<input id="sjx_note_${i}" value="${esc(j.note || '')}" placeholder="ex. mairie et église, soirée"></label><label class="fld">Lieu ce jour-là (optionnel)<input id="sjx_lieu_${i}" value="${esc(j.lieu || '')}" placeholder="ex. chez le client, hôtel, église…"></label>${lignesJourForm(j, k => `sjx_${k}_${i}`, i, 'sjl')}<div class="btns"><button class="btn sm g" data-a="sjDel" data-i="${i}">Retirer ce jour</button></div></div>`).join('')}
     <div class="btns"><button class="btn sm g" data-a="sjAdd">+ Ajouter un autre jour</button></div>${F.jx.length ? `<p class="note">${F.jx.length + 1} jours : le programme de l'équipe et le reçu les montreront tous.</p>` : ''}</div>
   <div data-show="prestation evenement" class="stack" style="gap:8px;border:1px dashed var(--edge);border-radius:12px;padding:10px"><span class="lab" style="margin:0">Prévu pour le client (programme et reçu)</span>
     ${F.jx.length ? `<div id="pvTot" class="note"></div>` : `<div id="pvTot" class="note" data-show="evenement"></div><div class="grid2" id="pvG" data-show="prestation"><label class="fld"><span id="lpvph">Photos prévues</span><input id="pv_ph" inputmode="numeric" value="${esc(F.pv_ph || '')}"></label><label class="fld">Vidéos prévues<input id="pv_vid" inputmode="numeric" value="${esc(F.pv_vid || '')}"></label></div>`}
@@ -913,7 +913,7 @@ function readForm(e) {
   const f = $('#form'); if (!f) return;
   for (const el of f.querySelectorAll('input[id],select[id],textarea[id]')) F[el.id] = el.type === 'checkbox' ? el.checked : el.value;
   for (const el of f.querySelectorAll('input[type=radio]:checked')) F[el.name] = el.value;
-  if (F.jx) F.jx = F.jx.map((j, i) => $('#sjx_date_' + i) ? {date:F['sjx_date_' + i], debut:F['sjx_debut_' + i], fin:F['sjx_fin_' + i], note:F['sjx_note_' + i], ph:F['sjx_ph_' + i], phD:F['sjx_phD_' + i], vid:F['sjx_vid_' + i], vidD:F['sjx_vidD_' + i], x:(j.x || []).map((l, m) => $(`#sjx_xt${m}_${i}`) ? {t:F[`sjx_xt${m}_${i}`], n:F[`sjx_xn${m}_${i}`], d:F[`sjx_xd${m}_${i}`]} : l)} : j);
+  if (F.jx) F.jx = F.jx.map((j, i) => $('#sjx_date_' + i) ? {date:F['sjx_date_' + i], debut:F['sjx_debut_' + i], fin:F['sjx_fin_' + i], note:F['sjx_note_' + i], lieu:F['sjx_lieu_' + i], ph:F['sjx_ph_' + i], phD:F['sjx_phD_' + i], vid:F['sjx_vid_' + i], vidD:F['sjx_vidD_' + i], x:(j.x || []).map((l, m) => $(`#sjx_xt${m}_${i}`) ? {t:F[`sjx_xt${m}_${i}`], n:F[`sjx_xn${m}_${i}`], d:F[`sjx_xd${m}_${i}`]} : l)} : j);
   if (F.rdvX) F.rdvX = F.rdvX.map((l, m) => $('#rdx_xt' + m) ? {t:F['rdx_xt' + m], n:F['rdx_xn' + m], d:F['rdx_xd' + m]} : l);
   if (F.si) F.si = F.si.map((it, i) => $('#si_t_' + i) ? {t:F['si_t_' + i], p:F['si_p_' + i], s:F['si_s_' + i]} : it);
   if (e && e.target) { const k = e.target.id || e.target.name; if (['manuel','frais','fraisMode','photos','sp_on','sp_n'].includes(k)) F.touched[k] = true;
@@ -1618,8 +1618,8 @@ async function userChange(t) {
 // Jours d'une saisie (prestation / événement) : le jour 1 = rdvDate / rdvHeure, les autres dans F.jx.
 function joursSaisie(o) {
   const q = v => num(v) ? String(num(v)) : '', t = v => String(v || '').trim();
-  const mk = j => ({date:j.date || '', debut:j.debut || '', fin:j.fin || '', note:t(j.note), ph:q(j.ph), phD:t(j.phD), vid:q(j.vid), vidD:t(j.vidD), x:cleanX(j.x)});
-  const J = [mk({date:o.rdvDate, debut:o.rdvHeure, fin:o.rdvFin, note:o.rdvNote, ph:o.rdvPh, phD:o.rdvPhD, vid:o.rdvVid, vidD:o.rdvVidD, x:o.rdvX}), ...(o.jx || []).map(mk)].filter(j => j.date);
+  const mk = j => ({date:j.date || '', debut:j.debut || '', fin:j.fin || '', note:t(j.note), lieu:t(j.lieu), ph:q(j.ph), phD:t(j.phD), vid:q(j.vid), vidD:t(j.vidD), x:cleanX(j.x)});
+  const J = [mk({date:o.rdvDate, debut:o.rdvHeure, fin:o.rdvFin, note:o.rdvNote, lieu:o.rdvLieu, ph:o.rdvPh, phD:o.rdvPhD, vid:o.rdvVid, vidD:o.rdvVidD, x:o.rdvX}), ...(o.jx || []).map(mk)].filter(j => j.date);
   return J.sort((a, b) => (a.date + a.debut) < (b.date + b.debut) ? -1 : 1);
 }
 // Ce qui est prévu pour le client (photos, vidéos) : par jour quand il y a plusieurs jours, sinon les deux cases du formulaire.
@@ -1634,8 +1634,10 @@ const cleanX = x => (x || []).map(l => ({t:String(l.t || '').trim(), n:num(l.n) 
 function lignesJour(j) {
   if (!j) return [];
   const a = (n, s, S_, d) => num(n) || d ? [num(n) ? num(n) + ' ' + s + (num(n) > 1 ? 's' : '') : S_, d].filter(Boolean).join(' · ') : '';
-  return [a(j.ph, 'photo', 'Photos', String(j.phD || '').trim()), a(j.vid, 'vidéo', 'Vidéos', String(j.vidD || '').trim()), ...cleanX(j.x).map(l => [(l.t || 'Autre') + (num(l.n) ? ' : ' + num(l.n) : ''), l.d].filter(Boolean).join(' · '))].filter(Boolean);
+  return [String(j.lieu || '').trim() ? 'Lieu : ' + String(j.lieu).trim() : '', a(j.ph, 'photo', 'Photos', String(j.phD || '').trim()), a(j.vid, 'vidéo', 'Vidéos', String(j.vidD || '').trim()), ...cleanX(j.x).map(l => [(l.t || 'Autre') + (num(l.n) ? ' : ' + num(l.n) : ''), l.d].filter(Boolean).join(' · '))].filter(Boolean);
 }
+const lieuJ = (p, j) => String((j && j.lieu) || (p && p.lieu) || '').trim();
+const lieuxDe = p => [...new Set(joursOf(p).map(j => lieuJ(p, j)).filter(Boolean))];
 const jourRiche = j => !!(j && (j.note || j.fin || lignesJour(j).length));
 // Cases d'un jour dans un formulaire. id(k) donne l'identifiant de chaque case ; act = préfixe des boutons (…Add, …Del).
 function lignesJourForm(j, id, i, act) {
@@ -1651,7 +1653,7 @@ async function autoProg(o, opId) {
   if (o.type !== 'entree' || !(o.st === 'prestation' || o.st === 'evenement') || !o.client) return false;
   if (S.progs.some(p => p.opId === opId)) return false;
   const type = guessType(o.prestation, o.st);
-  const p = {id:uid(), client:o.client, tel:o.tel || '', wa:o.wa || '', prestation:o.prestation || '', type, lieu:type === 'studio' || type === 'video' ? 'Studio' : '', date:o.rdvDate || '', heure:o.rdvHeure || '', ...((o.jours || []).length ? {jours:o.jours, heureFin:o.jours[0].fin || '', dateFin:o.jours[o.jours.length - 1].date} : {}), nbPhotos:num(o.photosPrevues) || num(o.photos) || '', nbVideos:num(o.videosPrevues) || '', ...((o.items || []).length ? {items:o.items} : {}), equipe:[], livraison:'', note:'', code:o.code || '', opId, aCompleter:true, statut:'prevu', reprises:0, creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Depuis la saisie' + (o.code ? ' · ' + o.code : '')}]};
+  const p = {id:uid(), client:o.client, tel:o.tel || '', wa:o.wa || '', prestation:o.prestation || '', type, lieu:((o.jours || [])[0] || {}).lieu || (type === 'studio' || type === 'video' ? 'Studio' : ''), date:o.rdvDate || '', heure:o.rdvHeure || '', ...((o.jours || []).length ? {jours:o.jours, heureFin:o.jours[0].fin || '', dateFin:o.jours[o.jours.length - 1].date} : {}), nbPhotos:num(o.photosPrevues) || num(o.photos) || '', nbVideos:num(o.videosPrevues) || '', ...((o.items || []).length ? {items:o.items} : {}), equipe:[], livraison:'', note:'', code:o.code || '', opId, aCompleter:true, statut:'prevu', reprises:0, creePar:S.me.nom, creeA:nowISO(), etapes:[{s:'cree', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:'Depuis la saisie' + (o.code ? ' · ' + o.code : '')}]};
   try { await DB.add('progs', p); S.progs.push(p); return true; } catch (e) { console.warn(e); return false; }
 }
 async function progStep(p, s, extra = {}) {
@@ -1680,7 +1682,7 @@ function progCard(p, showDate, day) {
   const tag = p.annule ? '<span class="pchip c-prevu">Annulé</span>' : p.absent ? '<span class="pchip c-post">Client absent</span>' : la ? `<span class="pchip ${la.cls}">${la.txt}</span>` : `<span class="pchip ${c}">${l}</span>`;
   const J = joursOf(p), jd = day ? jourDe(p, day) : null, eq = p.equipe || [];
   const quand = jd ? plage(jd) + (J.length > 1 ? ` · jour ${J.indexOf(jd) + 1} sur ${J.length}` : '') : [showDate ? periodeTxt(p) : '', J.length === 1 && J[0].debut ? plage(J[0]) : ''].filter(Boolean).join(' · ');
-  const meta = [esc(quand), esc(p.lieu || ''), esc(qte(p)), eq.length ? esc(eq.join(', ')) : (p.statut === 'prevu' || p.statut === 'post' ? '<span class="neg">Équipe à définir</span>' : '')].filter(Boolean).join(' · ');
+  const meta = [esc(quand), esc(jd ? lieuJ(p, jd) : lieuxDe(p).length > 1 ? 'plusieurs lieux' : (p.lieu || '')), esc(qte(p)), eq.length ? esc(eq.join(', ')) : (p.statut === 'prevu' || p.statut === 'post' ? '<span class="neg">Équipe à définir</span>' : '')].filter(Boolean).join(' · ');
   const rep = p.statut === 'post' && num(p.reprises) ? lastRep(p) : null;
   const chv = day ? chevauche(p, day).map(x => `<div class="s" style="color:var(--amb);font-weight:600">⚠ Attention, chevauchement avec « ${esc(x.q.client)}${x.q.prestation ? ' · ' + esc(x.q.prestation) : ''} » (${esc(plage(x.k))})</div>`).join('') : '';
   const afaire = (jd && jd.note ? `<div class="s"><b>Ce jour-là :</b> ${esc(jd.note)}</div>` : '') + (jd && jd.fait ? '<div class="s ok">✓ Jour fait</div>' : '') + (p.livraison && p.statut !== 'livre' ? `<div class="s">Livraison : ${esc(dLy(p.livraison))}${num(p.photosSel) ? ' · ' + num(p.photosSel) + ' photos sélectionnées' : ''}</div>` : '') + (staff() && photosSupp(p) ? `<div class="s neg">+${photosSupp(p)} photos supplémentaires à facturer</div>` : '');
@@ -1775,7 +1777,7 @@ function vProg() {
   <h1 class="t" style="margin-top:8px">${esc(p.client)}</h1>
   <div class="cols"><div class="stack">
     <div class="card"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center;margin-bottom:6px"><b>${esc(p.prestation || PT[p.type] || '')}</b>${enRetard(p) ? '<span class="pchip c-ret">En retard</span>' : `<span class="pchip ${c}">${l}</span>`}</div>
-      ${L('Type', esc(PT[p.type] || ''))}${(J => L(J.length > 1 ? 'Jours (' + J.length + ')' : 'Date et heure', J.length ? J.map(j => esc(dLy(j.date)) + ' · ' + esc(plage(j)) + (j.note ? ' · <b>' + esc(j.note) + '</b>' : '') + lignesJour(j).map(x => '<br><span class="note">· ' + esc(x) + '</span>').join('')).join('<br>') : '<span class="neg">À fixer</span>'))(joursOf(p))}${L('Lieu', esc(p.lieu || ''))}${L('Photos prévues', p.nbPhotos ? String(num(p.nbPhotos)) : '')}${L('Vidéos prévues', p.nbVideos ? String(num(p.nbVideos)) : '')}
+      ${L('Type', esc(PT[p.type] || ''))}${(J => L(J.length > 1 ? 'Jours (' + J.length + ')' : 'Date et heure', J.length ? J.map(j => esc(dLy(j.date)) + ' · ' + esc(plage(j)) + (j.note ? ' · <b>' + esc(j.note) + '</b>' : '') + lignesJour(j).map(x => '<br><span class="note">· ' + esc(x) + '</span>').join('')).join('<br>') : '<span class="neg">À fixer</span>'))(joursOf(p))}${L(lieuxDe(p).length > 1 ? 'Lieux' : 'Lieu', lieuxDe(p).length > 1 ? 'un lieu par jour (voir ci-dessus)' : esc(lieuxDe(p)[0] || p.lieu || ''))}${L('Photos prévues', p.nbPhotos ? String(num(p.nbPhotos)) : '')}${L('Vidéos prévues', p.nbVideos ? String(num(p.nbVideos)) : '')}
       ${canLiv() ? L('Paiement', paieTxt(p)) : ''}${p.photographe ? L('Photos faites par', esc(p.photographe) + (p.lieuSeance ? ' · ' + esc(p.lieuSeance.toLowerCase()) : '')) : ''}${p.retouchePar ? L('Retouche faite par', esc(p.retouchePar)) : ''}${p.clos ? L('Dossier', '<span class="pchip c-livre">Terminé ✓</span>' + (reclOuvertes(p).length ? ' <span class="pchip c-ret">Réclamation</span>' : '')) : ''}
       ${staff() && (p.items || []).length ? L('Ce qui est compris', p.items.map(it => esc(it.t) + (num(it.p) && !p.sansPrix ? ' · ' + F_(it.p) : '')).join('<br>')) : ''}
       ${L('Équipe', (p.equipe || []).length ? esc(p.equipe.join(', ')) : '<span class="neg">À définir</span>')}${L('Livraison', p.livraison ? esc(dLy(p.livraison)) + (livAlert(p) ? ` <span class="pchip ${livAlert(p).cls}">${livAlert(p).txt}</span>` : '') : (seanceFaite(p) ? '<span class="neg">à fixer</span>' : ''))}${L('Photos sélectionnées', num(p.photosSel) ? num(p.photosSel) + (staff() && photosSupp(p) ? ` <span class="neg">(+${photosSupp(p)} à facturer)</span>` : '') : '')}${L('Téléphone du client', p.tel ? `<a href="tel:+${esc((phone(p.tel) || {}).e || '')}">${esc(telAff(p.tel))}</a>` : '')}${p.wa ? L('WhatsApp', esc(telAff(p.wa))) : ''}${staff() ? L('Code', esc(p.code || '')) : ''}${L('Reprises', num(p.reprises) ? num(p.reprises) + ' fois' : '')}${p.note ? L('Note', esc(p.note)) : ''}${ponct}
@@ -1805,11 +1807,12 @@ function vProgForm() {
       <div class="grid2"><label class="fld">Jour ${i + 1}<input id="pfj_date_${i}" type="date" value="${esc(j.date || '')}"></label>
       <div class="grid2"><label class="fld">De<input id="pfj_debut_${i}" type="time" value="${esc(j.debut || '')}"></label><label class="fld">À<input id="pfj_fin_${i}" type="time" value="${esc(j.fin || '')}"></label></div></div>
       <label class="fld">${f.type === 'evenement' ? "Type d'événement ce jour-là" : "Ce qu'il y a à faire ce jour-là"} (optionnel)<input id="pfj_note_${i}" value="${esc(j.note || '')}" placeholder="ex. dot et photos de famille, cérémonie, soirée…"></label>
+      ${f.jours.length > 1 || f.type === 'evenement' ? `<label class="fld" style="margin-top:8px">Lieu ce jour-là (optionnel)<input id="pfj_lieu_${i}" value="${esc(j.lieu || '')}" placeholder="${esc(f.lieu ? 'sinon : ' + f.lieu : 'ex. au studio, chez le client, hôtel…')}"></label>` : ''}
       ${f.jours.length > 1 || f.type === 'evenement' ? `<div style="margin-top:8px">${lignesJourForm(j, k => `pfj_${k}_${i}`, i, 'pfl')}</div>` : ''}
       ${f.jours.length > 1 ? `<button class="btn sm g" data-a="pfjDel" data-i="${i}" style="margin-top:6px">Retirer ce jour</button>` : ''}</div>`).join('')}
     ${f.per ? `<div style="border:1px dashed var(--edge);border-radius:12px;padding:10px" class="stack"><div class="grid2"><label class="fld">Du<input id="pfp_du" type="date"></label><label class="fld">Au<input id="pfp_au" type="date"></label></div><div class="grid2"><label class="fld">De<input id="pfp_de" type="time"></label><label class="fld">À<input id="pfp_a" type="time"></label></div><div class="btns"><button class="btn sm d" data-a="pfpOk">Ajouter ces jours</button><button class="btn sm g" data-a="pfPer">Annuler</button></div></div>` : ''}
     <div class="btns"><button class="btn sm g" data-a="pfjAdd">+ Ajouter un jour</button><button class="btn sm g" data-a="pfPer">+ Ajouter une période (du… au…)</button></div></div>
-    <label class="fld">Lieu<input id="pf_lieu" value="${v('lieu')}" placeholder="Studio, Hôtel du Lac…"></label>
+    <label class="fld">${(f.jours || []).length > 1 || f.type === 'evenement' ? 'Lieu (pour les jours où rien n\'est mis)' : 'Lieu'}<input id="pf_lieu" value="${v('lieu')}" placeholder="Studio, Hôtel du Lac…"></label>
     ${staff() ? `<details ${(f.items || []).length || f.type === 'evenement' ? 'open' : ''}><summary class="lab" style="cursor:pointer">Ce qui est compris (pour le reçu, surtout les événements)</summary><div class="stack" style="margin-top:8px">
       ${(f.items || []).map((it, i) => `<div style="border:1px solid var(--line);border-radius:12px;padding:10px" class="stack"><div class="grid2"><label class="fld">Élément<input id="pfi_t_${i}" value="${esc(it.t || '')}" placeholder="ex. Couverture photo · 3 jours"></label><label class="fld">Prix (F, optionnel)<input id="pfi_p_${i}" inputmode="numeric" value="${esc(it.p || '')}"></label></div><label class="fld">Précision (optionnel)<input id="pfi_s_${i}" value="${esc(it.s || '')}" placeholder="ex. 300 photos retouchées · dot, mairie, réception"></label><button class="btn sm g" data-a="pfiDel" data-i="${i}">Retirer</button></div>`).join('')}
       <div class="btns"><button class="btn sm g" data-a="pfiAdd">+ Ajouter un élément</button></div>
@@ -1827,7 +1830,7 @@ function vProgForm() {
 function readPF() { const f = UI.pf = UI.pf || {}; for (const el of document.querySelectorAll('#pform [id^=pf_]')) f[el.id.slice(3)] = el.value; f.equipe = String(f.equipe || '').split(',').map(x => x.trim()).filter(Boolean);
   const v = id => (($('#' + id) || {}).value || '').trim();
   f.items = (f.items || []).map((it, i) => $('#pfi_t_' + i) ? {t:v('pfi_t_' + i), p:v('pfi_p_' + i), s:v('pfi_s_' + i)} : it); if ($('#pf_sansPrix')) f.sansPrix = $('#pf_sansPrix').checked;
-  f.jours = (f.jours || []).map((j, i) => $('#pfj_date_' + i) ? {date:v('pfj_date_' + i), debut:v('pfj_debut_' + i), fin:v('pfj_fin_' + i), note:v('pfj_note_' + i), ...($('#pfj_ph_' + i) ? {ph:v('pfj_ph_' + i), phD:v('pfj_phD_' + i), vid:v('pfj_vid_' + i), vidD:v('pfj_vidD_' + i), x:(j.x || []).map((l, m) => $(`#pfj_xt${m}_${i}`) ? {t:v(`pfj_xt${m}_${i}`), n:v(`pfj_xn${m}_${i}`), d:v(`pfj_xd${m}_${i}`)} : l)} : {ph:j.ph || '', phD:j.phD || '', vid:j.vid || '', vidD:j.vidD || '', x:j.x || []})} : j);
+  f.jours = (f.jours || []).map((j, i) => $('#pfj_date_' + i) ? {date:v('pfj_date_' + i), debut:v('pfj_debut_' + i), fin:v('pfj_fin_' + i), note:v('pfj_note_' + i), lieu:$('#pfj_lieu_' + i) ? v('pfj_lieu_' + i) : (j.lieu || ''), ...($('#pfj_ph_' + i) ? {ph:v('pfj_ph_' + i), phD:v('pfj_phD_' + i), vid:v('pfj_vid_' + i), vidD:v('pfj_vidD_' + i), x:(j.x || []).map((l, m) => $(`#pfj_xt${m}_${i}`) ? {t:v(`pfj_xt${m}_${i}`), n:v(`pfj_xn${m}_${i}`), d:v(`pfj_xd${m}_${i}`)} : l)} : {ph:j.ph || '', phD:j.phD || '', vid:j.vid || '', vidD:j.vidD || '', x:j.x || []})} : j);
   return f; }
 
 /* ---------- PDF du programme ---------- */
@@ -1853,7 +1856,7 @@ async function buildPdf(day) {
     g.fillStyle = '#111'; const t1 = `${jd && jd.debut ? plage(jd) + ' · ' : ''}${p.client}${p.prestation ? ' — ' + p.prestation : ''}`;
     g.fillText(fit(t1, W - 2 * pad, `700 38px ${FF}`), pad, y);
     const eq = (p.equipe || []).join(', ');
-    const t2 = [JJ.length > 1 ? `jour ${JJ.indexOf(jd) + 1} sur ${JJ.length}` : '', jd && jd.note ? jd.note : PT[p.type], p.lieu, qte(p)].filter(Boolean).join(' · ');
+    const t2 = [JJ.length > 1 ? `jour ${JJ.indexOf(jd) + 1} sur ${JJ.length}` : '', jd && jd.note ? jd.note : PT[p.type], jd ? lieuJ(p, jd) : p.lieu, qte(p)].filter(Boolean).join(' · ');
     g.fillStyle = '#595959'; g.fillText(fit(t2, W - 2 * pad, `400 32px ${FF}`), pad, y + 46);
     const ch = chevauche(p, day);
     g.font = `600 30px ${FF}`; g.fillStyle = eq ? '#1d6b3c' : '#b0102a'; g.fillText(fit(eq ? 'Équipe : ' + eq : 'Équipe à définir', W - 2 * pad, `600 30px ${FF}`), pad, y + 90);
@@ -2101,11 +2104,11 @@ const PA = {
   progSave: async () => {
     const f = readPF();
     if (!String(f.client || '').trim()) { toast('Indique le nom du client.'); return; }
-    const J = (f.jours || []).filter(j => j.date).map(j => ({...j, x:cleanX(j.x)})).sort((a, b) => (a.date + (a.debut || '')) < (b.date + (b.debut || '')) ? -1 : 1);
+    const J = (f.jours || []).filter(j => j.date).map(j => ({...j, lieu:String(j.lieu || '').trim(), x:cleanX(j.x)})).sort((a, b) => (a.date + (a.debut || '')) < (b.date + (b.debut || '')) ? -1 : 1);
     f.date = (J[0] || {}).date || ''; f.heure = (J[0] || {}).debut || '';
     if (!f.ok) { const cf = conflits({jours:J, equipe:f.equipe}, f.id); if (cf.length) { f.conflits = cf; render(); scrollTo(0, 0); return; } }
     f.ok = false; f.conflits = null;
-    const d = {client:f.client.trim(), tel:f.tel || '', wa:f.wa || '', type:f.type, prestation:(f.prestation || '').trim(), date:f.date, heure:f.heure, heureFin:(J[0] || {}).fin || '', dateFin:(J[J.length - 1] || {}).date || '', jours:J, ...(staff() ? {items:(f.items || []).filter(it => String(it.t || '').trim()), sansPrix:!!f.sansPrix} : {}), lieu:(f.lieu || '').trim(), nbPhotos:((J.length > 1 || f.type === 'evenement') && J.some(j => num(j.ph))) ? J.reduce((t, j) => t + num(j.ph), 0) : (num(f.nbPhotos) || ''), nbVideos:((J.length > 1 || f.type === 'evenement') && J.some(j => num(j.vid))) ? J.reduce((t, j) => t + num(j.vid), 0) : (num(f.nbVideos) || ''), equipe:f.equipe, livraison:f.livraison || '', note:(f.note || '').trim(), aCompleter:false};
+    const d = {client:f.client.trim(), tel:f.tel || '', wa:f.wa || '', type:f.type, prestation:(f.prestation || '').trim(), date:f.date, heure:f.heure, heureFin:(J[0] || {}).fin || '', dateFin:(J[J.length - 1] || {}).date || '', jours:J, ...(staff() ? {items:(f.items || []).filter(it => String(it.t || '').trim()), sansPrix:!!f.sansPrix} : {}), lieu:(f.lieu || '').trim() || (J[0] || {}).lieu || '', nbPhotos:((J.length > 1 || f.type === 'evenement') && J.some(j => num(j.ph))) ? J.reduce((t, j) => t + num(j.ph), 0) : (num(f.nbPhotos) || ''), nbVideos:((J.length > 1 || f.type === 'evenement') && J.some(j => num(j.vid))) ? J.reduce((t, j) => t + num(j.vid), 0) : (num(f.nbVideos) || ''), equipe:f.equipe, livraison:f.livraison || '', note:(f.note || '').trim(), aCompleter:false};
     if (f.id) {
       const p = S.progs.find(x => x.id === f.id);
       const rep = p.date && d.date && p.date !== d.date ? 'Reporté du ' + dLy(p.date) + ' au ' + dLy(d.date) : '';
@@ -2200,7 +2203,7 @@ function recuData(o, fin) {
   const suppPlus = H.reduce((a, x) => a + SP(x).n, 0), suppSum = H.reduce((a, x) => a + SP(x).tot, 0);
   const isEvent = (p && p.type === 'evenement') || orig.st === 'evenement' || o.st === 'evenement';
   const items = ((p && p.items) || []).filter(it => String(it.t || '').trim());
-  const JJ = p ? joursOf(p) : [];
+  const JJ = p ? (lieuxDe(p).length > 1 ? joursOf(p).map(j => ({...j, lieu:lieuJ(p, j)})) : joursOf(p)) : [];
   const hist = H.map(x => ({date:x.date, m:cOf(x).paye, cur:x.id === o.id, sp:SP(x), id:x.id, sa:!!x.sansAvance})).filter(h => h.m > 0 || h.cur);
   return {...i, no:recuNo(o), emis:new Date(fin ? Date.now() : o.date).toLocaleDateString('fr-FR'), code:o.code || o.ref || (orig && orig.code) || '',
     prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, grace, aPrix:du > 0, suppPlus, suppSum, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
@@ -2229,7 +2232,8 @@ async function drawDoc(d, fin) {
   const np = num(d.nbPhotos), nv = num(d.nbVideos);
   const qp = np ? (d.suppPlus ? `${np} prévues + ${d.suppPlus} en plus = ${np + d.suppPlus}` : `${np} photo${np > 1 ? 's' : ''}`) : (d.suppPlus ? `${d.suppPlus} en plus` : '');
   const q = [qp, nv ? nv + ' vidéo' + (nv > 1 ? 's' : '') : ''].filter(Boolean).join(' + ');
-  if (d.lieu || q) { y += 96; if (d.lieu) cell(pad, y, d.isEvent ? 'Lieu principal' : 'Lieu', d.lieu); if (q) cell(d.lieu ? half : pad, y, np && !nv ? 'Photos' : 'Prévu', q); }
+  const lieuA = d.p && lieuxDe(d.p).length > 1 ? 'Plusieurs (voir les dates)' : d.p && lieuxDe(d.p).length === 1 && (d.jours || []).length > 1 ? lieuxDe(d.p)[0] : d.lieu;
+  if (lieuA || q) { y += 96; if (lieuA) cell(pad, y, d.p && lieuxDe(d.p).length > 1 ? 'Lieux' : d.isEvent ? 'Lieu principal' : 'Lieu', lieuA); if (q) cell(lieuA ? half : pad, y, np && !nv ? 'Photos' : 'Prévu', q); }
   y += 78; g.fillStyle = '#ededed'; g.fillRect(pad, y, W - 2 * pad, 2);
   const sec = t => { y += 54; g.fillStyle = '#b0102a'; g.font = `700 22px ${FF}`; g.fillText(t.toUpperCase(), pad, y); y -= 8; };
   const sub = t => { y += 32; g.fillStyle = '#8a8a8a'; g.font = `400 22px ${FF}`; g.fillText(fit(t, W - 2 * pad, `400 22px ${FF}`), pad, y); };
