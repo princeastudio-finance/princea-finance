@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.15.6";
+const VERSION = "1.16.0";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -170,15 +170,21 @@ const codeHash = (email, code) => sha(email.toLowerCase() + ':' + code + ':princ
 const clean = o => JSON.parse(JSON.stringify(o));
 let toastT; function toast(m) { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, 2600); }
 
-const DEF_PARAMS = { pct:{studio:40, dettes:25, materiel:20, personnel:15}, parPhoto:500, manuelDefaut:500, arrondi:500, tauxFrais:2, seuil:50000 };
+const DEF_PARAMS = { pct:{studio:40, dettes:25, materiel:20, personnel:15}, parPhoto:500, manuelDefaut:500, arrondi:500, tauxFrais:2, seuil:50000, cote:10, cote2:5, cote2Des:'2027-01-01' };
 const DEF_PRESTA = ['Séance grossesse','Séance anniversaire','Séance couple','Séance hors studio','Shooting enfants','Séance photo','Événement','Tableau','Vidéo ponctuelle','Vidéo abonnement'];
 const COMPTES = ['SIM Prince','SIM Assistante','Caisse','Microfinance'];
 const RES = ['studio','dettes','materiel','personnel'];
-const BK = {prelev:'Prélèvements (abonnements…)', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel', frais:'Enveloppe frais de retrait', ecart:'Écarts de caisse à imputer'};
+const BK = {cote:'Mise de côté', prelev:'Prélèvements (abonnements…)', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel', frais:'Enveloppe frais de retrait', ecart:'Écarts de caisse à imputer'};
 const ST = {prestation:'Nouvelle prestation', reste:'Paiement de reste / après séance', evenement:'Événement', simple:'Entrée simple (pas un client)', reprise:"Créance d'avant l'appli (aucun argent reçu)", remise:'Grâce accordée (créance effacée)'};
 const AFF = {auto:'Automatique', studio:'Studio', dettes:'Dettes', materiel:'Matériel', personnel:'Personnel'};
 // Une dépense peut aussi sortir des deux enveloppes (abonnements, internet… / frais de retrait MoMo).
-const AFF_DEP = {...AFF, prelev:'Enveloppe prélèvements', frais:'Enveloppe frais de retrait'};
+const AFF_DEP = {...AFF, prelev:'Enveloppe prélèvements', frais:'Enveloppe frais de retrait', cote:'Mise de côté'};
+// Mise de côté : un pourcentage de chaque argent reçu, pris avant la répartition (réglable, avec un changement à une date).
+// L'équipe voit seulement « Prélèvement automatique » ; Prince voit aussi le pourcentage et « mise de côté ».
+const coteMv = o => o.type === 'cotePlus' || (o.type === 'depense' && o.aff === 'cote');
+const coteEx = o => S.ops.filter(x => x.statut === 'validee' && x.type === 'cotePlus' && x.refId === o.id);
+const coteLbl = c => 'Prélèvement automatique' + (admin() ? (c && c.pcCote ? ' · ' + c.pcCote + ' %' : '') + ' (mise de côté)' : '');
+const coteP = o => { const p = P(), d = ymd(o.date || nowISO()); return num(p.cote2Des && d >= p.cote2Des ? p.cote2 : p.cote); };
 
 /* ---------- état ---------- */
 let DB, AUTH;
@@ -251,7 +257,7 @@ function repartir(net, aff) {
   return r;
 }
 function calc(o) {
-  const c = {v:2, montant:0, frais:0, prelevPhotos:0, fraisRemb:0, prelev:0, net:0, rep:{prelev:0, studio:0, dettes:0, materiel:0, personnel:0, frais:0, ecart:0}, flux:{}, du:0, paye:0};
+  const c = {v:2, montant:0, frais:0, prelevPhotos:0, fraisRemb:0, prelev:0, net:0, rep:{cote:0, prelev:0, studio:0, dettes:0, materiel:0, personnel:0, frais:0, ecart:0}, flux:{}, du:0, paye:0};
   const add = (k, v) => c.flux[k] = (c.flux[k] || 0) + v;
   if (o.type === 'entree') {
     if (o.st === 'reprise') { c.du = num(o.prix); return c; }
@@ -263,15 +269,19 @@ function calc(o) {
     // Prélèvements : c'est l'équipe qui indique les photos à prélever et le prélèvement manuel sur chaque paiement
     // (rien n'est reporté tout seul). La saisie est bloquée s'ils dépassent l'argent reçu ; ce plafond n'est qu'une sécurité.
     const ph = o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto);
+    // Prélèvement automatique (« Mise de côté » de Prince) : pris en premier sur l'argent reçu ; le reste sert aux
+    // prélèvements photos et manuel, puis à la répartition.
+    { const pc = !sa && c.montant > 0 ? coteP(o) : 0;
+      c.rep.cote = pc ? Math.min(c.montant, Math.round(c.montant * pc / 100 / 100) * 100) : 0; if (pc) c.pcCote = pc; }
     if (!sa) {
-      let cap = Math.max(0, c.montant);
+      let cap = Math.max(0, c.montant - c.rep.cote);
       const take = v => { const t = Math.min(Math.max(0, num(v)), cap); cap -= t; return t; };
       c.prelevPhotos = take(ph);
       c.prelev = c.prelevPhotos + take(o.manuel);
       // Frais MoMo avancés par le Studio (mode « ajouter au reste dû ») : remboursés au Studio en entier.
       c.fraisRemb = take(o.fraisRemb);
     }
-    c.net = c.montant - c.prelev;
+    c.net = c.montant - c.prelev - c.rep.cote;
     Object.assign(c.rep, repartir(c.net - c.fraisRemb, o.aff));
     c.rep.studio += c.fraisRemb;
     c.rep.prelev = c.prelev;
@@ -292,6 +302,9 @@ function calc(o) {
   } else if (o.type === 'transfert') {
     const m = num(o.montant), f = num(o.frais); c.montant = m; c.frais = f;
     add(o.de, -(m + f)); add(o.vers, m); c.rep.frais = -f;
+  } else if (o.type === 'cotePlus') {
+    // Mise de côté en plus sur une entrée déjà validée : pris sur Studio, Dettes, Matériel, Personnel ; aucun argent ne bouge.
+    const m = num(o.montant); c.montant = 0; c.rep.cote = m; const r = repartir(-m, 'auto'); for (const k of RES) c.rep[k] = r[k];
   } else if (o.type === 'ajustement') {
     const m = num(o.montant); add(o.compte || 'Caisse', m); c.rep.ecart = m;
   } else if (o.type === 'imputation') {
@@ -325,7 +338,8 @@ function photosRestantes(p, exceptId) {
 function prelevTrop(o) {
   if (o.type !== 'entree' || ['reprise', 'remise'].includes(o.st) || (o.sansAvance && ['prestation', 'evenement'].includes(o.st))) return null;
   const c = calc(o), dem = (o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto)) + num(o.manuel);
-  return dem > Math.max(0, c.montant) ? {dem, recu:Math.max(0, c.montant)} : null;
+  const dispo = Math.max(0, c.montant - c.rep.cote);
+  return dem > dispo ? {dem, recu:dispo} : null;
 }
 // Ne redessine un encadré que si son contenu change (sinon un appui sur un de ses boutons peut se perdre).
 function setH(el, h) { if (el && el._h !== h) { el._h = h; el.innerHTML = h; } }
@@ -721,12 +735,13 @@ async function keyIn(k) {
 }
 
 /* ---------- Aujourd'hui ---------- */
-function opTitle(o) { return o.type === 'entree' ? o.client : o.type === 'depense' ? o.motif : o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.type === 'ajustement' ? ((o.compte || 'Caisse') === 'Caisse' ? 'Écart de caisse' : 'Écart · ' + o.compte) : 'Imputation d\'écart'; }
+function opTitle(o) { return o.type === 'entree' ? o.client : o.type === 'depense' ? o.motif : o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.type === 'ajustement' ? ((o.compte || 'Caisse') === 'Caisse' ? 'Écart de caisse' : 'Écart · ' + o.compte) : o.type === 'cotePlus' ? 'Mise de côté en plus · ' + (o.client || '') : 'Imputation d\'écart'; }
 function opSub(o) {
   if (o.type === 'entree') return [stNom(o), o.prestation, o.code || (o.ref ? 'reçu ' + o.ref : ''), o.st === 'reprise' || o.st === 'remise' ? 'aucun argent reçu' : o.sansAvance ? 'réservation sans avance' : o.compte, o.st === 'remise' ? o.note : ''].filter(Boolean).join(' · ');
   if (o.type === 'depense') return ['Dépense', o.nom, o.compte, AFFL(o)].filter(Boolean).join(' · ');
   if (o.type === 'transfert') return 'Transfert interne' + (num(o.frais) ? ` · frais ${fmt(o.frais)}` : '');
   if (o.type === 'ajustement') return o.motif || '';
+  if (o.type === 'cotePlus') return `portée à ${o.pc} % · pris sur les réserves`;
   return `Vers ${AFF[o.aff]}`;
 }
 function opAmt(o) {
@@ -771,7 +786,7 @@ function jourStats(ops) {
 }
 function aDeposer(rep) {
   return `<div class="card"><h2>Répartition du jour · à déposer</h2>
-    ${RES.map(k => `<div class="l"><span>${BK[k]} · ${P().pct[k]} %</span><span class="n">${fmt(rep[k])}</span></div>`).join('')}
+    ${rep.cote && admin() ? `<div class="l"><span>${coteLbl()}</span><span class="n">${fmt(rep.cote)}</span></div>` : ''}${RES.map(k => `<div class="l"><span>${BK[k]} · ${P().pct[k]} %</span><span class="n">${fmt(rep[k])}</span></div>`).join('')}
     <div class="l"><span>Prélèvement photos${rep.prelevNb ? ` · ${rep.prelevNb} photo${rep.prelevNb > 1 ? 's' : ''} × ${fmt(P().parPhoto)} F` : ''}</span><span class="n">${fmt(rep.prelevPh || 0)}</span></div>
     <div class="l"><span>Prélèvement manuel</span><span class="n">${fmt(rep.prelevMan || 0)}</span></div>
     ${rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0) ? `<div class="l"><span>Payé avec l'enveloppe prélèvements</span><span class="n neg">${fmt(rep.prelev - (rep.prelevPh || 0) - (rep.prelevMan || 0))}</span></div>` : ''}
@@ -780,8 +795,9 @@ function aDeposer(rep) {
 }
 function vJour() {
   const j = curJ();
-  const ops = j ? S.ops.filter(o => o.journeeId === j.id && (admin() || !o.perso)).sort((a, b) => a.date < b.date ? 1 : -1) : [];
-  const st = jourStats(ops);
+  const opsT = j ? S.ops.filter(o => o.journeeId === j.id && (admin() || !o.perso)).sort((a, b) => a.date < b.date ? 1 : -1) : [];
+  const ops = opsT.filter(o => admin() || !coteMv(o));
+  const st = jourStats(opsT);
   const drafts = S.ops.filter(o => o.statut === 'brouillon' && (!j || o.journeeId !== j.id) && (admin() || !o.perso));
   const deb = creances().filter(e => e.reste > 0);
   const caisse = soldes().Caisse;
@@ -796,7 +812,7 @@ function vJour() {
   <div class="stack">
   <a href="#" class="bigbtn" data-a="nav" data-v="cloture"><span>Clôturer la journée<small>Compter la caisse et envoyer le bilan</small></span><span style="font-size:24px">›</span></a>
   ${pj ? `<a href="#" class="card prow" data-a="nav" data-v="programmes" style="display:flex;justify-content:space-between;align-items:center"><span><b>${pj} programme${pj > 1 ? 's' : ''} aujourd'hui</b><br><span class="note">Voir la page Programmes</span></span><span style="font-size:22px">›</span></a>` : ''}
-  ${inboxCard}${payCard}
+  ${inboxCard}${payCard}${coteCard(false)}
   ${dems.length ? `<div class="card" style="border-color:var(--red)"><h2 class="neg">Demandes d'annulation à traiter (${dems.length})</h2>${dems.map(o => opRow(o, true)).join('')}</div>` : ''}
   <div class="kpis">
     <div class="card kpi"><div class="note">Mobile Money</div><div class="v">${F_(st.momo)}</div></div>
@@ -896,7 +912,7 @@ function fDepense() {
   <div class="grid2"><label class="fld">Montant<input id="montant" inputmode="numeric" value="${esc(F.montant)}"></label>
   <label class="fld">Payé depuis<select id="compte">${COMPTES.map(c => opt(c, c, F.compte)).join('')}</select></label></div>
   <label class="fld" data-dmomo>Dont frais MoMo (optionnel, pris sur l'enveloppe frais de retrait)<input id="fraisMomo" inputmode="numeric" value="${esc(F.fraisMomo || '')}" placeholder="ex. 125"></label>
-  <div><span class="lab">Sort de quelle réserve ?</span><div class="seg">${Object.entries(AFF_DEP).map(([k, l]) => radio('aff', k, k === 'auto' ? 'Automatique (réparti)' : l, F.aff)).join('')}${radio('aff', 'multi', 'Plusieurs réserves', F.aff)}</div><p class="note" style="margin:4px 0 0">Enveloppe prélèvements : abonnements, internet, forfaits. Enveloppe frais : frais MoMo payés par le studio.</p></div>
+  <div><span class="lab">Sort de quelle réserve ?</span><div class="seg">${Object.entries(AFF_DEP).filter(([k]) => k !== 'cote' || admin()).map(([k, l]) => radio('aff', k, k === 'auto' ? 'Automatique (réparti)' : l, F.aff)).join('')}${radio('aff', 'multi', 'Plusieurs réserves', F.aff)}</div><p class="note" style="margin:4px 0 0">Enveloppe prélèvements : abonnements, internet, forfaits. Enveloppe frais : frais MoMo payés par le studio.</p></div>
   <div id="multiW" class="stack" style="gap:8px" ${F.aff === 'multi' ? '' : 'hidden'}><span class="lab" style="margin:0">Coche les réserves : l'appli partage selon leurs pourcentages, tu peux corriger chaque montant.</span>
     ${RES.map(k => `<div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,140px);gap:10px;align-items:center"><label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="m_${k}" ${F['m_' + k] ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> ${BK[k]} · ${P().pct[k]} %</label><input id="pt_${k}" inputmode="numeric" value="${esc(F['pt_' + k] || '')}" aria-label="Montant ${BK[k]}"></div>`).join('')}
     <div id="multiInfo"></div></div>
@@ -1019,8 +1035,10 @@ function refreshForm() {
   $('#calc').innerHTML = calcHTML(F);
 }
 function calcHTML(o) {
-  const c = calc(o), pc = P().pct;
-  const repL = `${RES.map(k => `<div class="l"><span>${BK[k]}${o.aff === 'auto' ? ' · ' + pc[k] + ' %' : ''}</span><span class="n ${c.rep[k] < 0 ? 'neg' : ''}">${fmt(c.rep[k])}</span></div>`).join('')}`;
+  const c = o.statut && o.statut !== 'brouillon' && o.c ? JSON.parse(JSON.stringify(o.c)) : calc(o), pc = P().pct;
+  if (o.type === 'cotePlus') return `<h2>Mise de côté en plus</h2><div class="l"><span>${BK.cote}</span><span class="n">${fmt(c.rep.cote)}</span></div>${RES.map(k => `<div class="l"><span>${BK[k]}</span><span class="n ${c.rep[k] < 0 ? 'neg' : ''}">${fmt(c.rep[k])}</span></div>`).join('')}<p class="note">Aucun argent ne bouge : la somme passe des réserves à la mise de côté.</p>`;
+  if (o.type === 'entree' && o.id) { const ex = coteEx(o); if (ex.length) { let t = 0; for (const x of ex) { const xc = cOf(x); t += num(xc.rep.cote); for (const k of RES) c.rep[k] += num(xc.rep[k]); } c.rep.cote += t; c.net -= t; c.coteEx = t; c.pcCote = ex[ex.length - 1].pc; } }
+  const repL = `${c.rep.cote && o.type !== 'entree' ? `<div class="l"><span>${BK.cote}</span><span class="n ${c.rep.cote < 0 ? 'neg' : ''}">${fmt(c.rep.cote)}</span></div>` : ''}${RES.map(k => `<div class="l"><span>${BK[k]}${o.aff === 'auto' ? ' · ' + pc[k] + ' %' : ''}</span><span class="n ${c.rep[k] < 0 ? 'neg' : ''}">${fmt(c.rep[k])}</span></div>`).join('')}`;
   if (o.type === 'entree') {
     if (o.st === 'reprise') return `<h2>Calcul</h2><div class="l"><span>Créance enregistrée</span><span class="n">${F_(c.du)}</span></div><p class="note">Aucun argent n'entre aujourd'hui : on note seulement ce que le client doit encore. Elle apparaîtra dans « Créances ».</p>`;
     if (o.sansAvance && ['prestation', 'evenement'].includes(o.st)) return `<h2>Calcul</h2><div class="l"><span>Argent reçu aujourd'hui</span><span class="n">0</span></div><div class="l"><span>Créance enregistrée (prix convenu)</span><span class="n">${F_(c.du)}</span></div><p class="note">Réservation sans avance : rien n'entre dans la caisse ni sur les SIM, aucun prélèvement, rien n'est réparti. Le programme est créé. Les prélèvements et la répartition se feront au paiement après la séance.</p>`;
@@ -1031,9 +1049,10 @@ function calcHTML(o) {
     return `<h2>Calcul en direct</h2>
       <div class="l"><span>Montant reçu</span><span class="n">${fmt(o.recu)}</span></div>
       ${c.frais && o.fraisMode === 'inclus' ? `<div class="l"><span>− Frais de retrait (mis de côté)</span><span class="n">${fmt(c.frais)}</span></div><div class="l"><span>Base de calcul</span><span class="n">${fmt(c.montant)}</span></div>` : ''}
+      ${c.rep.cote ? `<div class="l"><span>− ${coteLbl(c)}${admin() && c.coteEx ? ` · dont ${fmt(c.coteEx)} en plus` : ''}</span><span class="n">${admin() ? fmt(c.rep.cote) : ''}</span></div>` : ''}
       <div class="l"><span>− Prélèvement photos (${num(o.photos)} × ${fmt(P().parPhoto)})</span><span class="n">${fmt(c.prelevPhotos)}</span></div>
       <div class="l"><span>− Prélèvement manuel</span><span class="n">${fmt(c.prelev - c.prelevPhotos)}</span></div>
-      ${(() => { if (o.sansAvance && ['prestation', 'evenement'].includes(o.st)) return `<div class="info" style="margin:6px 0">Rien n'est reçu aujourd'hui : aucun prélèvement. Il se fera sur le paiement après la séance.</div>`; const t = prelevTrop(o); return t ? `<div class="warn" style="margin:6px 0">Les prélèvements (${F_(t.dem)}) dépassent l'argent reçu (${F_(t.recu)}). ${o.st === 'reste' ? 'Baisse les photos à prélever ou le prélèvement manuel : le reste se fera au prochain paiement.' : 'Mets 0 photo et 0 de prélèvement manuel : ils se feront au paiement après la séance.'}</div>` : ''; })()}
+      ${(() => { if (o.sansAvance && ['prestation', 'evenement'].includes(o.st)) return `<div class="info" style="margin:6px 0">Rien n'est reçu aujourd'hui : aucun prélèvement. Il se fera sur le paiement après la séance.</div>`; const t = prelevTrop(o); return t ? `<div class="warn" style="margin:6px 0">Les prélèvements (${F_(t.dem)}) dépassent l'argent reçu${calc(o).rep.cote ? ', après le prélèvement automatique' : ''} (${F_(t.recu)}). ${o.st === 'reste' ? 'Baisse les photos à prélever ou le prélèvement manuel : le reste se fera au prochain paiement.' : 'Mets 0 photo et 0 de prélèvement manuel : ils se feront au paiement après la séance.'}</div>` : ''; })()}
       ${c.fraisRemb ? `<div class="l"><span>Frais MoMo avancés par le Studio, rendus au Studio</span><span class="n">${fmt(c.fraisRemb)}</span></div>` : ''}
       <div class="l tot" style="font-size:17px;background:var(--sf);margin:8px -8px 0;padding:10px 8px;border-radius:10px;border:1px solid var(--line)"><span>Reste à répartir</span><span class="n">${F_(c.net)}</span></div>
       <div style="margin-top:8px">${repL}</div>
@@ -1042,7 +1061,7 @@ function calcHTML(o) {
       ${o.st !== 'simple' && (o.st !== 'evenement' || num(o.prix)) ? `<div class="l" style="margin-top:8px"><span>Reste à payer par le client</span><span class="n ${apres ? 'neg' : 'ok'}">${F_(apres)}</span></div>` : ''}
       ${o.st === 'reste' ? `<div class="note">Reste avant ce paiement : ${F_(avant)}</div>` : ''}
       ${(() => { if (dejaCompte || o.st === 'simple' || (o.st === 'evenement' && !num(o.prix)) || !o.client) return ''; const e = credOf(o.client), trop = c.paye - c.du - (e ? e.reste - e.avoir : 0); return trop > 0 ? `<div class="warn" style="margin-top:6px">Le client paie ${F_(trop)} de plus que ce qu'il doit. Vérifie le montant : sinon ce surplus sera gardé comme avance en sa faveur (visible dans Créances).</div>` : ''; })()}
-      <p class="note">Arrondi au ${fmt(P().arrondi)} le plus proche pour Dettes, Matériel et Personnel ; le Studio prend le reste.</p>`;
+      <p class="note">${c.rep.cote && admin() ? 'Prélèvement automatique arrondi à 100 F. ' : ''}Arrondi au ${fmt(P().arrondi)} le plus proche pour Dettes, Matériel et Personnel ; le Studio prend le reste.</p>`;
   }
   if (o.type === 'depense') return `<h2>Effet de la dépense</h2><div class="l"><span>${esc(o.compte)}</span><span class="n neg">− ${fmt(o.montant)}</span></div><div style="margin-top:8px">${repL}</div>${o.aff === 'prelev' || o.aff === 'frais' ? `<div class="l"><span>${BK[o.aff]}</span><span class="n neg">${fmt(c.rep[o.aff])}</span></div>` : ''}${c.rep.frais && o.aff !== 'frais' ? `<div class="l"><span>Frais MoMo · enveloppe frais de retrait</span><span class="n neg">${fmt(c.rep.frais)}</span></div>` : ''}${soldesAA(o)}`;
   const ff = num(o.frais);
@@ -1067,7 +1086,7 @@ function checkForm() {
     if (o.st === 'reste' && resteDe(o.client) + SP(o).tot <= 0) { const pr = o.progId ? S.progs.find(q => q.id === o.progId) : progActif(o.client, true);
       return pr && sansPaie(pr) ? `Le programme de ${pr.client} n'a encore aucun prix ni paiement enregistré : choisis « ${pr.type === 'evenement' ? 'Événement' : 'Nouvelle prestation'} » et indique le montant convenu.` : "Ce client n'a pas de reste à payer. Vérifie le nom, ou choisis « Nouvelle prestation »."; }
     { const t = prelevTrop(o), pr = o.progId ? S.progs.find(q => q.id === o.progId) : null, mx = t ? Math.max(0, Math.floor((t.recu - num(o.manuel)) / (num(P().parPhoto) || 1))) : 0;
-      if (t) return o.st === 'reste' || (pr && seanceFaite(pr)) ? `Les prélèvements (${fmt(t.dem)} F) dépassent l'argent reçu (${fmt(t.recu)} F). ${num(o.manuel) >= t.recu ? 'Baisse le prélèvement manuel.' : `Avec ${fmt(num(o.manuel))} F de prélèvement manuel, l'argent couvre au plus ${mx} photo${mx > 1 ? 's' : ''} : baisse les photos à prélever ou le prélèvement manuel.`} Les autres photos seront proposées au prochain paiement.` : `L'avance ne couvre pas les prélèvements (${fmt(t.dem)} F pour ${fmt(t.recu)} F reçus) : mets 0 photo et 0 de prélèvement manuel, ils se feront au paiement après la séance.`; }
+      if (t) return o.st === 'reste' || (pr && seanceFaite(pr)) ? `Les prélèvements (${fmt(t.dem)} F) dépassent l'argent reçu${calc(o).rep.cote ? ', après le prélèvement automatique' : ''} (${fmt(t.recu)} F). ${num(o.manuel) >= t.recu ? 'Baisse le prélèvement manuel.' : `Avec ${fmt(num(o.manuel))} F de prélèvement manuel, l'argent couvre au plus ${mx} photo${mx > 1 ? 's' : ''} : baisse les photos à prélever ou le prélèvement manuel.`} Les autres photos seront proposées au prochain paiement.` : `L'avance ne couvre pas les prélèvements (${fmt(t.dem)} F pour ${fmt(t.recu)} F reçus) : mets 0 photo et 0 de prélèvement manuel, ils se feront au paiement après la séance.`; }
   } else if (o.type === 'depense') {
     if (!String(o.motif).trim()) return 'Indique le motif de la dépense.';
     if (num(o.montant) <= 0) return 'Indique le montant.';
@@ -1089,7 +1108,7 @@ function vVerif() {
   const o = setReports(F), c = calc(o);
   const L = (a, b) => b === '' || b == null ? '' : `<div class="l"><span class="note">${a}</span><span style="text-align:right;font-weight:500">${b}</span></div>`;
   let det = '';
-  if (o.type === 'entree') det = (SP(o).on ? L('Photos supplémentaires', suppTxt(o)) : '') + L('Opération', stNom(o)) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : S.online === false ? 'donné au retour du réseau' : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (['prestation', 'evenement'].includes(o.st) ? (pv => pv.ph || pv.vid ? L('Prévu pour le client', qteJour(pv)) : '')(prevuSaisie(o)) + ((o.si || []).filter(it => String(it.t || '').trim()).length ? L('Ce qui est compris', (o.si || []).filter(it => String(it.t || '').trim()).map(it => esc(it.t) + (num(it.p) ? ' · ' + F_(it.p) : '')).join('<br>')) : '') : '') + ((J => J.length > 1 || (o.st === 'evenement' && J.length === 1 && jourRiche(J[0])) ? L(J.length > 1 ? J.length + ' jours' : 'Au programme', J.map(j => esc(dLy(j.date)) + ' · ' + esc(plage(j)) + (j.note ? ' · <b>' + esc(j.note) + '</b>' : '') + lignesJour(j).map(x => '<br>· ' + esc(x)).join('')).join('<br>')) : '')(['prestation', 'evenement'].includes(o.st) ? joursSaisie(o) : []) || (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '')) + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st === 'reprise' ? '' : o.sansAvance && ['prestation', 'evenement'].includes(o.st) ? L('Reçu', 'Rien pour l\'instant (réservation sans avance)') + L('Répartition', 'Aucun argent reçu : rien n\'est réparti. La répartition se fera au premier paiement.') : L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${fmt(c.prelevPhotos)} photos + ${fmt(c.prelev - c.prelevPhotos)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]));
+  if (o.type === 'entree') det = (SP(o).on ? L('Photos supplémentaires', suppTxt(o)) : '') + L('Opération', stNom(o)) + (needsCode(o) ? L('Code du reçu', o.code ? esc(o.code) : S.online === false ? 'donné au retour du réseau' : 'attribué à la validation') : (o.ref ? L('Code du reçu', esc(o.ref)) : '')) + (o.payeur || o.payeurTel ? L('Payé par (MoMo)', esc(o.payeur || '') + (o.payeurTel ? ' · ' + esc(o.payeurTel) : '')) : '') + L('Client', esc(o.client) + (o.tel ? ' · ' + esc(telAff(o.tel)) : '')) + (o.wa ? L('WhatsApp', esc(telAff(o.wa))) : '') + L('Prestation', esc(prestaOf(o))) + (['prestation', 'evenement'].includes(o.st) ? (pv => pv.ph || pv.vid ? L('Prévu pour le client', qteJour(pv)) : '')(prevuSaisie(o)) + ((o.si || []).filter(it => String(it.t || '').trim()).length ? L('Ce qui est compris', (o.si || []).filter(it => String(it.t || '').trim()).map(it => esc(it.t) + (num(it.p) ? ' · ' + F_(it.p) : '')).join('<br>')) : '') : '') + ((J => J.length > 1 || (o.st === 'evenement' && J.length === 1 && jourRiche(J[0])) ? L(J.length > 1 ? J.length + ' jours' : 'Au programme', J.map(j => esc(dLy(j.date)) + ' · ' + esc(plage(j)) + (j.note ? ' · <b>' + esc(j.note) + '</b>' : '') + lignesJour(j).map(x => '<br>· ' + esc(x)).join('')).join('<br>')) : '')(['prestation', 'evenement'].includes(o.st) ? joursSaisie(o) : []) || (o.rdvDate ? L('Rendez-vous', dLy(o.rdvDate) + (o.rdvHeure ? ' · ' + hL(o.rdvHeure) : '')) : '')) + (num(o.prix) ? L(o.st === 'reprise' ? 'Montant dû' : 'Prix convenu', F_(o.prix)) : '') + (o.st === 'reprise' ? '' : o.sansAvance && ['prestation', 'evenement'].includes(o.st) ? L('Reçu', 'Rien pour l\'instant (réservation sans avance)') + L('Répartition', 'Aucun argent reçu : rien n\'est réparti. La répartition se fera au premier paiement.') : L('Reçu', F_(o.recu) + ' · ' + esc(o.compte)) + (c.frais ? L('Frais de retrait', fmt(c.frais) + ' · ' + {inclus:'inclus par le client', absorbe:'payés par le studio', reste:'ajoutés au reste dû'}[o.fraisMode]) : '') + L('Prélèvements', `${c.rep.cote ? (admin() ? fmt(c.rep.cote) + ' automatique + ' : 'automatique + ') : ''}${fmt(c.prelevPhotos)} photos + ${fmt(c.prelev - c.prelevPhotos)} manuel`) + L('Reste à répartir', F_(c.net)) + L('Répartition', AFF[o.aff]));
   else if (o.type === 'depense') det = L('Motif', esc(o.motif)) + L('Nom', esc(o.nom || '')) + L('Montant', F_(o.montant)) + L('Payé depuis', esc(o.compte)) + L('Réserve', esc(AFFL(o)));
   else det = L('De', esc(o.de)) + L('Vers', esc(o.vers)) + L('Montant', F_(o.montant)) + L('Frais', F_(o.frais));
   const hom = o.type === 'entree' && o.client && o.tel && o.st !== 'reste' ? creances().find(e => ckey(e.nom) === ckey(o.client) && e.tels.size && !e.tels.has((phone(o.tel) || {}).e)) : null;
@@ -1331,10 +1350,54 @@ function vEspace() {
   const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, perso:ePerso, simA:eSimA, equipe:eEquipe, travaux:eTravaux, reglages:eReglages}[S.sub] || eReserves;
   return `<h1 class="t">Mon espace</h1><div class="sub">${subs.map(([k, l]) => `<button class="btn sm ${S.sub === k ? 'd' : 'g'}" data-a="sub" data-v="${k}">${l}</button>`).join('')}</div>${body()}`;
 }
+function coteStats() {
+  const V = valid(), now = new Date(Date.now() - 5 * 3600e3), lun = new Date(now); lun.setDate(now.getDate() - ((now.getDay() + 6) % 7));
+  const dL0 = ymd(lun), m0 = ymd(now).slice(0, 7);
+  let sem = 0, mois = 0, tot = 0, range = 0, nb = 0;
+  for (const o of V) { const c = cOf(o), v = num(c.rep && c.rep.cote); if (!v) continue; const d = ymd(new Date(new Date(o.date).getTime() - 5 * 3600e3));
+    if (v > 0 || o.type === 'cotePlus') { tot += v; if (o.type === 'entree') nb++; if (d >= dL0) sem += v; if (d.slice(0, 7) === m0) mois += v; } else range -= v; }
+  const L = V.filter(o => num(cOf(o).rep && cOf(o).rep.cote)).sort((a, b) => a.date < b.date ? 1 : -1);
+  return {sem, mois, tot, range, reste:tot - range, nb, depuis:dL0, L};
+}
+function coteCard(full) {
+  if (!admin()) return '';
+  const t = coteStats(), p = P(), pc = coteP({date:nowISO()});
+  const next = p.cote2Des && today() < p.cote2Des && num(p.cote2) !== pc ? ` · passe à ${num(p.cote2)} % le ${dLy(p.cote2Des)}` : '';
+  if (!full && !t.tot) return '';
+  return `<div class="card" style="border-color:#1f7a3f"><h2>Mise de côté · ${pc} %${next}</h2>
+    <div class="l"><span>Cette semaine (depuis lundi)</span><span class="n ok">${F_(t.sem)}</span></div>
+    <div class="l"><span>Ce mois</span><span class="n">${F_(t.mois)}</span></div>
+    <div class="l"><span>Total mis de côté</span><span class="n">${F_(t.tot)}</span></div>
+    ${t.range ? `<div class="l"><span>Déjà rangé à la maison</span><span class="n">${F_(t.range)}</span></div>` : ''}
+    <div class="l tot"><span>Encore au studio, à ranger</span><span class="n ${t.reste > 0 ? 'neg' : 'ok'}">${F_(t.reste)}</span></div>
+    ${t.reste > 0 ? `<div class="btns" style="margin-top:8px"><button class="btn sm p" data-a="coteRanger">J'ai rangé ${fmt(t.reste)} F à la maison</button></div>` : ''}
+    ${full && t.L.length ? `<details style="margin-top:10px"${UI.coteDet || window.__coteDet ? ' open' : ''} ontoggle="window.__coteDet=this.open"><summary style="font-weight:600;cursor:pointer">Voir le détail (${t.L.length} ligne${t.L.length > 1 ? 's' : ''})</summary>
+      ${(() => { const jr = o => ymd(new Date(new Date(o.date).getTime() - 5 * 3600e3)), seg = [];
+        for (const o of [...t.L].reverse()) { const c = cOf(o), v = num(c.rep.cote); if (v <= 0 || o.type !== 'entree') continue; const k = jr(o), z = seg[seg.length - 1];
+          if (z && z.pc === c.pcCote) { z.fin = k; z.tot += v; z.recu += num(c.montant); } else seg.push({pc:c.pcCote, deb:k, fin:k, tot:v, recu:num(c.montant)}); }
+        return `<div class="lab" style="margin:10px 0 2px">Par période de pourcentage</div>` + seg.map((z, i) => `<div class="l"><span>${i === seg.length - 1 ? (z.deb === z.fin ? 'Le ' + esc(dLy(z.deb)) : 'Depuis le ' + esc(dLy(z.deb))) : (z.deb === z.fin ? 'Le ' + esc(dLy(z.deb)) : 'Du ' + esc(dLy(z.deb)) + ' au ' + esc(dLy(z.fin)))} · <b>${z.pc || '?'} %</b><span class="s"> · sur ${fmt(z.recu)} F reçus</span></span><span class="n ok" style="white-space:nowrap;padding-left:8px">${fmt(z.tot)} F</span></div>`).join('') + (() => { const ex = t.L.filter(o => o.type === 'cotePlus').reduce((a, o) => a + num(cOf(o).rep.cote), 0); return ex ? `<div class="l"><span>Mis de côté en plus, à la main</span><span class="n ok" style="white-space:nowrap;padding-left:8px">${ex > 0 ? '' : '− '}${fmt(Math.abs(ex))} F</span></div>` : ''; })() + `<div class="lab" style="margin:12px 0 2px">Jour par jour</div>`; })()}
+      ${(() => { const jr = o => ymd(new Date(new Date(o.date).getTime() - 5 * 3600e3)), G = new Map();
+        for (const o of t.L) { const k = jr(o); if (!G.has(k)) G.set(k, []); G.get(k).push(o); }
+        return [...G.entries()].map(([k, os]) => { const plus = os.reduce((x, o) => x + Math.max(0, num(cOf(o).rep.cote)), 0), moins = os.reduce((x, o) => x + Math.max(0, -num(cOf(o).rep.cote)), 0);
+          const recu = os.reduce((x, o) => x + (num(cOf(o).rep.cote) > 0 ? num(cOf(o).montant) : 0), 0), pcs = [...new Set(os.filter(o => o.type === 'entree').map(o => cOf(o).pcCote).filter(Boolean))].join(' / ');
+          return `<div style="margin:10px 0 2px;padding:6px 8px;background:var(--sf);border-radius:8px;display:flex;justify-content:space-between;gap:8px"><b>${esc(dLy(k))}${pcs ? ' · ' + pcs + ' %' : ''}</b><b class="ok">${plus ? '+ ' + fmt(plus) + ' F' : ''}${moins ? ' − ' + fmt(moins) + ' F rangé' : ''}</b></div>
+            ${recu ? `<div class="note" style="margin:0 0 2px 8px">Argent reçu ce jour-là : ${fmt(recu)} F</div>` : ''}
+            ${os.map(o => { const c = cOf(o), v = num(c.rep.cote);
+              if (o.type === 'cotePlus') return `<div class="l" style="padding-left:8px"><span>↳ En plus sur ${esc(o.client || '')}<span class="s"> · portée à ${o.pc} %</span></span><span class="n">${v > 0 ? '+ ' : '− '}${fmt(Math.abs(v))}</span></div>`;
+              const ex = coteEx(o), tx = ex.reduce((a, x) => a + num(cOf(x).rep.cote), 0), pcT = ex.length ? ex[ex.length - 1].pc : c.pcCote;
+              return v > 0
+              ? `<div class="l" style="padding-left:8px;flex-wrap:wrap"><span style="flex:1 1 60%">${esc(o.client || opTitle(o) || '')}<span class="s"> · reçu ${fmt(c.montant)} F · ${c.pcCote || '?'} %${tx ? ` → ${pcT} %` : ''}</span></span><span class="n">+ ${fmt(v)}</span>
+                ${UI.coteP === o.id ? `<div class="btns" style="width:100%;margin-top:6px"><input id="cp_pc" inputmode="numeric" placeholder="Nouveau %" value="${pcT || ''}" style="flex:1;min-width:90px"><button class="btn sm p" data-a="cotePlusGo" data-id="${o.id}">Appliquer</button><button class="btn sm g" data-a="cotePlusNo">Retour</button>
+                  <div class="note" style="width:100%">Aujourd'hui ${fmt(v + tx)} F mis de côté sur ${fmt(c.montant)} F reçus. Ex. 30 % = ${fmt(Math.round(c.montant * 0.3 / 100) * 100)} F au total. La différence est prise sur Studio, Dettes, Matériel et Personnel ; l'entrée et le reçu ne changent pas.</div></div>`
+                : `<a href="#" data-a="cotePlusOpen" data-id="${o.id}" style="width:100%;font-size:13px;color:var(--red);margin:-2px 0 4px">Mettre plus de côté ›</a>`}</div>`
+              : `<div class="l" style="padding-left:8px"><span>Rangé à la maison<span class="s"> · ${esc(o.compte || '')}</span></span><span class="n">− ${fmt(-v)}</span></div>`; }).join('')}`; }).join(''); })()}</details>` : ''}
+    <p class="note">Pris en premier sur chaque argent reçu. Ce bilan n'est visible que par toi ; l'équipe voit seulement « Prélèvement automatique » dans le calcul de chaque saisie.</p></div>`;
+}
 function eReserves() {
   const r = sumRep(valid()), sd = soldes();
   const totR = RES.reduce((s, k) => s + Math.max(0, r[k]), 0) || 1;
   return `<div class="stack"><div class="kpis">${RES.map(k => `<div class="card kpi"><div class="note">${BK[k]} · ${P().pct[k]} %</div><div class="v ${r[k] < 0 ? 'neg' : ''}">${fmt(r[k])}</div><div class="bar"><i style="width:${Math.max(0, Math.min(100, r[k] / totR * 100))}%;${k === 'studio' ? 'background:var(--ink)' : ''}"></i></div></div>`).join('')}</div>
+  ${coteCard(true)}
   <div class="cols"><div class="card"><h2>Autres enveloppes</h2>
     <div class="l"><span>Prélèvements (abonnements, internet…)</span><span class="n">${fmt(r.prelev)}</span></div>
     ${(() => { const E = valid().filter(o => o.type === 'entree'); let ph = 0, nb = 0, man = 0, nm = 0; for (const o of E) { const c = cOf(o); ph += c.prelevPhotos; nb += c.prelevPhotos ? num(o.photos) : 0; const m = c.prelev - c.prelevPhotos; if (m) { man += m; nm++; } } const dep = r.prelev - ph - man;
@@ -1382,6 +1445,10 @@ function eReglages() {
   const p = P();
   return `<div class="cols"><form class="card stack" onsubmit="return false"><h2>Calculs</h2>
     <div class="grid2">${RES.map(k => `<label class="fld">${BK[k]} (%)<input id="pp_${k}" inputmode="numeric" value="${p.pct[k]}"></label>`).join('')}</div>
+    <div class="grid2"><label class="fld">Mise de côté (%) sur chaque argent reçu<input id="pp_cote" inputmode="numeric" value="${num(p.cote)}"></label>
+    <label class="fld">À partir du (date, facultatif)<input id="pp_cote2Des" type="date" value="${esc(p.cote2Des || '')}"></label>
+    <label class="fld">… passer à (%)<input id="pp_cote2" inputmode="numeric" value="${num(p.cote2)}"></label></div>
+    <p class="note">Affiché « Prélèvement automatique » pour l'équipe. Pris en premier sur l'argent reçu ; les prélèvements photos et manuel, puis la répartition, se font sur le reste.</p>
     <div class="grid2"><label class="fld">Prélèvement par photo (F)<input id="pp_parPhoto" inputmode="numeric" value="${p.parPhoto}"></label>
     <label class="fld">Prélèvement manuel proposé (F)<input id="pp_manuelDefaut" inputmode="numeric" value="${p.manuelDefaut}"></label>
     <label class="fld">Unité d'arrondi (F)<input id="pp_arrondi" inputmode="numeric" value="${p.arrondi}"></label>
@@ -1434,12 +1501,12 @@ function xlsxBlob(sheets) {
 }
 function buildBackup() {
   const V = valid(), r = sumRep(V), sd = soldes(), cr = creances(), dt = x => x ? `${ymd(x).split('-').reverse().join('/')} ${tL(x)}` : '', d0 = x => x ? ymd(x).split('-').reverse().join('/') : '';
-  const TY = {entree:'Entrée', depense:'Dépense', transfert:'Transfert', ajustement:'Écart de caisse', imputation:'Imputation'};
+  const TY = {entree:'Entrée', depense:'Dépense', transfert:'Transfert', ajustement:'Écart de caisse', imputation:'Imputation', cotePlus:'Mise de côté en plus'};
   const totR = cr.reduce((a, e) => a + e.reste, 0), tot = COMPTES.reduce((a, k) => a + sd[k], 0);
-  const resume = [['Rubrique', 'Montant (F)'], ['Sauvegarde du', dt(nowISO())], ['Faite par', S.me.nom], ['', ''], ['— OÙ EST L\'ARGENT —', ''], ...COMPTES.map(k => [k, sd[k]]), ['Total', tot], ['', ''], ['— ENVELOPPES —', ''], ...RES.map(k => [`${BK[k]} (${P().pct[k]} %)`, r[k]]), ['Prélèvements (abonnements…)', r.prelev], ['Enveloppe frais de retrait', r.frais], ['', ''], ['— CRÉANCES —', ''], ['Total à recouvrer', totR], ['Nombre de clients', cr.filter(e => e.reste > 0).length], ['', ''], ['Opérations validées', V.length], ['Programmes', S.progs.length]];
-  const ops = [['Date', 'Type', 'Client / motif', 'Prestation', 'Montant (F)', 'Prix convenu (F)', 'Compte', 'Frais MoMo (F)', 'Photos', 'Prél. photos (F)', 'Prél. manuel (F)', 'Studio (F)', 'Dettes (F)', 'Matériel (F)', 'Personnel (F)', 'Statut', 'Saisi par', 'Validé par', 'Code reçu', 'Note']];
+  const resume = [['Rubrique', 'Montant (F)'], ['Sauvegarde du', dt(nowISO())], ['Faite par', S.me.nom], ['', ''], ['— OÙ EST L\'ARGENT —', ''], ...COMPTES.map(k => [k, sd[k]]), ['Total', tot], ['', ''], ['— ENVELOPPES —', ''], ['Mise de côté', r.cote], ...RES.map(k => [`${BK[k]} (${P().pct[k]} %)`, r[k]]), ['Prélèvements (abonnements…)', r.prelev], ['Enveloppe frais de retrait', r.frais], ['', ''], ['— CRÉANCES —', ''], ['Total à recouvrer', totR], ['Nombre de clients', cr.filter(e => e.reste > 0).length], ['', ''], ['Opérations validées', V.length], ['Programmes', S.progs.length]];
+  const ops = [['Date', 'Type', 'Client / motif', 'Prestation', 'Montant (F)', 'Prix convenu (F)', 'Compte', 'Frais MoMo (F)', 'Photos', 'Prél. photos (F)', 'Prél. manuel (F)', 'Mise de côté (F)', 'Studio (F)', 'Dettes (F)', 'Matériel (F)', 'Personnel (F)', 'Statut', 'Saisi par', 'Validé par', 'Code reçu', 'Note']];
   for (const o of [...S.ops].sort((a, b) => a.date < b.date ? -1 : 1)) { const c = cOf(o);
-    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', c.prelevPhotos || '', (c.prelev - c.prelevPhotos) || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
+    ops.push([dt(o.date), o.type === 'entree' ? (ST[o.st] || 'Entrée') + (o.sansAvance ? ' (sans avance)' : '') : TY[o.type] || o.type, opTitle(o) || '', o.prestation || '', o.type === 'entree' ? num(o.recu) : num(o.montant), num(o.prix) || '', o.type === 'transfert' ? `${o.de} → ${o.vers}` : o.compte || '', num(o.frais) || '', num(o.photos) || '', c.prelevPhotos || '', (c.prelev - c.prelevPhotos) || '', c.rep.cote || '', c.rep.studio || '', c.rep.dettes || '', c.rep.materiel || '', c.rep.personnel || '', ({validee:'Validée', brouillon:'Brouillon', annulee:'Annulée', annul_dem:'Annulation demandée'}[o.statut] || o.statut || ''), o.parNom || '', o.validePar || '', o.code || '', o.note || o.motifAnnul || '']); }
   const pr = [['Date', 'Heure', 'Client', 'Téléphone', 'Prestation', 'Lieu', 'Équipe', 'Photos prévues', 'Statut', 'Payé (F)', 'Reste (F)', 'Séance faite par', 'Retouche par', 'Réclamations', 'Dossier clôturé']];
   for (const p of [...S.progs].sort((a, b) => (a.date || '') < (b.date || '') ? -1 : 1)) { const e = cr.find(x => ckey(x.nom) === ckey(p.client || ''));
     pr.push([d0(p.date), p.heure || '', p.client || '', p.tel || '', p.prestation || '', p.lieu || '', (p.equipe || []).join(', '), num(p.nbPhotos) || '', p.annule ? 'Annulé' : ({prevu:'Prévu', post:'Post-production', termine:'Terminé', valide:'Validé', livre:'Livré'}[p.statut] || p.statut || ''), e ? e.paye : '', e ? e.reste : '', p.photographe || '', p.retouchePar || '', (p.recls || []).length || '', p.clos ? d0(p.clos.le) : '']); }
@@ -2586,6 +2653,17 @@ const A = {
   nav: async t => { const v = t.dataset.v; S.view = v; if (S.view === 'saisir' && !F) F = newForm('entree'); UI.annul = null; render(); scrollTo(0, 0);
     if (['jour', 'cloture', 'creances', 'espace', 'programmes'].includes(v)) syncAll().then(ch => { if (ch && S.view === v && !document.activeElement.matches('input,textarea,select')) render(); }).catch(() => {}); },
   sub: t => { S.sub = t.dataset.v; render(); },
+  cotePlusOpen: t => { UI.coteP = t.dataset.id; UI.coteDet = true; render(); },
+  cotePlusNo: () => { UI.coteP = null; render(); },
+  cotePlusGo: async t => { if (!admin()) return; const e = S.ops.find(x => x.id === t.dataset.id); if (!e) return;
+    const pc = num($('#cp_pc').value); if (pc < 0 || pc > 90) { toast('Mets un pourcentage entre 0 et 90.'); return; }
+    const c = cOf(e), deja = num(c.rep.cote) + coteEx(e).reduce((a, x) => a + num(cOf(x).rep.cote), 0);
+    const maxi = Math.max(0, num(c.montant) - num(c.prelev) - num(c.fraisRemb)), cible = Math.min(maxi, Math.round(num(c.montant) * pc / 100 / 100) * 100), m = cible - deja;
+    if (!m) { toast('Rien à changer : c\'est déjà ce montant.'); return; }
+    const o = {id:uid(), type:'cotePlus', refId:e.id, client:e.client || '', montant:m, pc, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || e.journeeId || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO(), note:`Mise de côté portée à ${pc} % sur l'entrée de ${e.client || ''}`};
+    o.c = calc(o); await DB.add('ops', o); S.ops.push(o); UI.coteP = null; await log('Prélèvement automatique ajusté', `${e.client || ''} · ${fmt(m)} F`);
+    toast(m > 0 ? `${fmt(m)} F mis de côté en plus (total ${fmt(cible)} F)` : `${fmt(-m)} F rendus aux réserves (total ${fmt(cible)} F)`); render(); },
+  coteRanger: () => { const t = coteStats(); F = newForm('depense', {aff:'cote', motif:'Mise de côté rangée à la maison', montant:String(t.reste), compte:'Caisse'}); S.view = 'saisir'; render(); scrollTo(0, 0); },
   new: t => { F = newForm(t.dataset.t, t.dataset.st ? {st:t.dataset.st} : {}); S.view = 'saisir'; render(); scrollTo(0, 0); },
   ftype: t => { F = newForm(t.dataset.t); render(); },
   cancelForm: () => { F = null; S.view = 'jour'; render(); },
@@ -2625,9 +2703,9 @@ const A = {
       await cacheClear().catch(() => {}); S.ops = []; S.progs = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.journal = []; SYNC.last = {};
       await log('Remise à zéro', `${n} éléments effacés par ${S.me.nom}`); UI.rs = false; UI.rsSaved = false; S.view = 'jour'; toast('Tout est effacé. Tu repars de zéro.'); render(); scrollTo(0, 0);
     } catch (e) { console.error(e); toast(String(e.code || e.message || e).includes('permission') ? "Firebase refuse l'effacement : publie d'abord les nouvelles règles (version 1.14.6)." : "L'effacement s'est arrêté. Réessaie."); } },
-  saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil};
+  saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil, cote:Math.min(50, num($('#pp_cote').value)), cote2:Math.min(50, num($('#pp_cote2').value)), cote2Des:$('#pp_cote2Des').value || ''};
     // On garde les autres réglages (dont la marque de remise à zéro « resetAt »), sinon les téléphones ne videraient plus leur mémoire.
-    const all = {...S.params, ...p}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo`); toast('Réglages enregistrés'); render(); },
+    const all = {...S.params, ...p}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo · mise de côté ${p.cote} %${p.cote2Des ? ' puis ' + p.cote2 + ' % dès le ' + p.cote2Des : ''}`); toast('Réglages enregistrés'); render(); },
   addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); render(); },
   delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); render(); },
   lock: () => { SS.del('pf_ok'); S.phase = 'code'; UI.pin = ''; UI.err = ''; render(); },
