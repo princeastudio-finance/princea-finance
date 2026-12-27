@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.16.1** (mise en ligne le 27/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.17.0** (mise en ligne le 27/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -48,11 +48,13 @@ La config Firebase web (`FIREBASE_CONFIG`) est publique par nature, c'est normal
 `users` (rôle, actif, codeHash, drapeaux peutValider / peutLivrer / peutCreer), `params` (`general` = réglages,
 `equipe` = noms), `prestations` (liste, sans prix), `ops` (toutes les opérations d'argent), `journees`
 (ouverture/clôture, pointage caisse et SIM), `journal` (historique), `inbox` (SMS MoMo envoyés par le
-raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes de reçu PA-année-0001).
+raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes de reçu PA-année-0001),
+`depots` (fiches de dépôt microfinance, une par journée clôturée : `DEP-<journée>`, 1.17).
 
 ### Rôles
 - `admin` (Prince) : tout, dont réglages, stats, réserves, annulations, grâce, remise à zéro.
 - `saisie` (assistante, secrétaire) : saisie d'argent, programmes, reçus. `staff()` = admin ou saisie.
+- `depot` (personne qui fait les dépôts à la microfinance, 1.17) : voit seulement les fiches de dépôt à faire et « Dépôt fait ».
 - `prog` (équipe technique : chef technique Jean, techniciens) : voit seulement les programmes où il est dans
   l'équipe, aucune finance. Drapeaux : `peutCreer` (créer des programmes), `peutValider`, `peutLivrer`.
 
@@ -150,26 +152,41 @@ Règles Firebase inchangées.
 1.16.1 (27/12/2026) : le prélèvement automatique se calcule **toujours sur le montant exact reçu** (`recu`, avant les frais
 MoMo), quel que soit le mode de frais (choix de Prince : « ne mélange plus »). « Mettre plus de côté » et le bilan aussi.
 
+1.17.0 (27/12/2026) : **carnets microfinance et frais MoMo**. Grille MTN des retraits dans Réglages (`grille` : max, vrai
+frais `f`, gardé `a` arrondi au-dessus ; `fraisRetrait`, `fraisArrondi`) : sur un paiement MoMo l'appli garde l'arrondi
+pour le retrait ; en mode « ajouter au reste dû » le client paie le vrai frais (`c.fraisDu`). Retrait SIM → caisse : vrai
+frais proposé + « retrait le moins cher » (`retraitMoinsCher`, 2 ou 3 fois aux limites des tranches). Carte « Frais MoMo »
+(admin, `fraisStats`) : gardé ce mois, frais payés, frais à prévoir pour vider les SIM, surplus récupérable. Frais d'envoi :
+case « Frais MoMo » des dépenses remplie par l'équipe. **Carnets** (`CPARTS` : c30_t Studio, c30_e Dettes+Matériel, c10_t
+Personnel, c10_e libre, cph_t prélèvement photos, cph_e prélèvement manuel ; `carnetsDu`, dépenses du jour déduites, part
+négative → 0). **Fonds de caisse** (`fondsCaisse` 5 000 F, `ficheDu`) gardé au studio s'il manque, pris d'abord sur c30_t.
+**Fiche de dépôt** (`depots`, créée à la clôture ou par `ensureDepots` dans les 36 h, avant 11 h 30 le lendemain,
+PDF `buildFiche` pour WhatsApp). Admin : épargne libre + surplus des frais sur la fiche (`depLibre`, le surplus déposé
+quitte l'enveloppe frais vers Studio : `o.surplus`). **Rôle `depot`** : écran `vDepots` seulement, « Dépôt fait » avec montants
+réels ; l'assistante peut aussi valider (nom enregistré : `faitNom`, `faitRole`, journal). Puis un téléphone de l'équipe crée
+le transfert `T-DEP-…` Caisse → Microfinance avec `carnets`. Carte orange / rouge après 11 h 30 / verte, écart signalé.
+**Microfinance par carnet** (`microParts`, `microCard`) : déposé, retiré, reste, « Sans carnet » pour l'argent d'avant ;
+retrait de la microfinance avec carnet + motif obligatoires, plafonné au reste du carnet. « J'ai rangé » : espèces / retrait
+MoMo / envoi sur le MoMo de Prince (`coteBase`, frais sur l'enveloppe frais). Mots : « gardé » pour les frais, « Mise de
+côté » seulement pour l'épargne de Prince. **Tontine du jeudi** (`tontine` 20 000, `tontineFrais` 750, `tontineJour` 4) :
+carte « Priorité de la semaine » (staff), orange la veille, rouge le jour, « Payer la tontine » = dépense préremplie
+(`o.tontine` = lundi de la semaine), réserve choisie par l'équipe, verte avec le nom. Règles Firebase 1.17.0 nécessaires
+(collection `depots`, rôle `depot`) : sans elles, le reste de l'appli marche mais pas les fiches de dépôt.
+
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.16.1 sur une vraie journée (mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Règles Firebase 1.17.0 à coller (collection `depots`, rôle `depot`), puis créer l'accès de la personne des dépôts
+  (Mon espace › Équipe, rôle « Dépôts microfinance seulement »).
+- Tester la 1.17.0 sur une vraie journée (carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
 - Raccourci MoMo iPhone : mis de côté pour l'instant par Prince ; Canal Box (SMS à ajouter quand Prince envoie
   une capture).
-- 1.17 à faire : **dépôts microfinance par carnet** (carnet 30 % : tontine = Studio, épargne = Dettes + Matériel ;
-  carnet 10 % : tontine = Personnel, épargne libre ; carnet nombre de photos : tontine = prélèvement photos, épargne =
-  prélèvement manuel), message du jour + bouton « Dépôt fait ». Questions posées à Prince : dépenses du jour déduites ?
-  enveloppe frais ? Réponses : « Dépôt fait » validé par la personne qui dépose (nouvel accès « Dépôts », règles Firebase
-  à changer), avant 11 h 30 le lendemain, fiche PDF dans le groupe WhatsApp à la clôture, dépenses du jour déduites.
-  Grille MTN des retraits (1-500 : 50 · 501-5 000 : 125 · 5 001-10 000 : 225 · 10 001-20 000 : 375 · 20 001-50 000 : 700 ·
-  50 001-100 000 : 1 000 · 100 001-200 000 : 2 000 · 200 001-300 000 : 3 000 · 300 001-500 000 : 3 500 · 500 001-750 000 :
-  5 000 · 750 001-1 000 000 : 6 000 · 1 000 001-1 500 000 : 8 000 · 1 500 001-2 000 000 : 9 900), mise de côté arrondie
-  au-dessus (100, 200, 300, 500, 1 000, 1 500, 2 500, 3 500, 4 000, 5 500, 6 500, 8 500, 10 500) ; surplus récupérable vers
-  carnet 10 % épargne ; frais d'envoi : case libre remplie par l'équipe, tracée ; « J'ai rangé » : espèces / retrait MoMo /
-  envoi sur le MoMo de Prince (frais pris sur l'enveloppe frais, jamais sur la mise de côté).
+- 1.17.1 possible (proposée, pas faite) : préparer la tontine petit à petit (« Mettre pour la tontine » : montant + source
+  Studio/Dettes/Matériel/Personnel/prélèvement manuel/photos, enveloppe « Tontine de la semaine », barre 5 000 / 20 000,
+  fiche de dépôt baissée d'autant). Idée de Prince : un seul numéro MoMo pour toutes les entrées (essai d'un mois).
 - Idées reportées : galerie client privée (photos débloquées après paiement), passage à Firebase Hosting.
