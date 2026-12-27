@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.16.0** (mise en ligne le 27/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.16.1** (mise en ligne le 27/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -147,13 +147,15 @@ argent ne bouge ; l'entrée et le reçu ne changent pas, son « Détail » inclu
 dépense `aff:'cote'`. Ces deux mouvements (`coteMv`) sont cachés de la liste de l'équipe mais comptés dans ses totaux (Accueils
 identiques). Le « Détail » d'une opération validée montre maintenant son calcul enregistré (`o.c`), pas celui des réglages actuels.
 Règles Firebase inchangées.
+1.16.1 (27/12/2026) : le prélèvement automatique se calcule **toujours sur le montant exact reçu** (`recu`, avant les frais
+MoMo), quel que soit le mode de frais (choix de Prince : « ne mélange plus »). « Mettre plus de côté » et le bilan aussi.
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Tester la 1.16.0 sur une vraie journée (mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Tester la 1.16.1 sur une vraie journée (mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
@@ -162,5 +164,12 @@ Règles Firebase inchangées.
 - 1.17 à faire : **dépôts microfinance par carnet** (carnet 30 % : tontine = Studio, épargne = Dettes + Matériel ;
   carnet 10 % : tontine = Personnel, épargne libre ; carnet nombre de photos : tontine = prélèvement photos, épargne =
   prélèvement manuel), message du jour + bouton « Dépôt fait ». Questions posées à Prince : dépenses du jour déduites ?
-  enveloppe frais ? qui appuie sur « Dépôt fait » ? frais des retraits MoMo ?
+  enveloppe frais ? Réponses : « Dépôt fait » validé par la personne qui dépose (nouvel accès « Dépôts », règles Firebase
+  à changer), avant 11 h 30 le lendemain, fiche PDF dans le groupe WhatsApp à la clôture, dépenses du jour déduites.
+  Grille MTN des retraits (1-500 : 50 · 501-5 000 : 125 · 5 001-10 000 : 225 · 10 001-20 000 : 375 · 20 001-50 000 : 700 ·
+  50 001-100 000 : 1 000 · 100 001-200 000 : 2 000 · 200 001-300 000 : 3 000 · 300 001-500 000 : 3 500 · 500 001-750 000 :
+  5 000 · 750 001-1 000 000 : 6 000 · 1 000 001-1 500 000 : 8 000 · 1 500 001-2 000 000 : 9 900), mise de côté arrondie
+  au-dessus (100, 200, 300, 500, 1 000, 1 500, 2 500, 3 500, 4 000, 5 500, 6 500, 8 500, 10 500) ; surplus récupérable vers
+  carnet 10 % épargne ; frais d'envoi : case libre remplie par l'équipe, tracée ; « J'ai rangé » : espèces / retrait MoMo /
+  envoi sur le MoMo de Prince (frais pris sur l'enveloppe frais, jamais sur la mise de côté).
 - Idées reportées : galerie client privée (photos débloquées après paiement), passage à Firebase Hosting.

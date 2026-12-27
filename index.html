@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.16.0";
+const VERSION = "1.16.1";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -271,8 +271,9 @@ function calc(o) {
     const ph = o.st === 'simple' ? 0 : num(o.photos) * num(P().parPhoto);
     // Prélèvement automatique (« Mise de côté » de Prince) : pris en premier sur l'argent reçu ; le reste sert aux
     // prélèvements photos et manuel, puis à la répartition.
-    { const pc = !sa && c.montant > 0 ? coteP(o) : 0;
-      c.rep.cote = pc ? Math.min(c.montant, Math.round(c.montant * pc / 100 / 100) * 100) : 0; if (pc) c.pcCote = pc; }
+    // Calculé sur le montant exact reçu (avant les frais MoMo), jamais plus que ce qui reste après les frais.
+    { const pc = !sa && recu > 0 ? coteP(o) : 0;
+      c.rep.cote = pc ? Math.max(0, Math.min(c.montant, Math.round(recu * pc / 100 / 100) * 100)) : 0; if (pc) c.pcCote = pc; }
     if (!sa) {
       let cap = Math.max(0, c.montant - c.rep.cote);
       const take = v => { const t = Math.min(Math.max(0, num(v)), cap); cap -= t; return t; };
@@ -1374,21 +1375,21 @@ function coteCard(full) {
     ${full && t.L.length ? `<details style="margin-top:10px"${UI.coteDet || window.__coteDet ? ' open' : ''} ontoggle="window.__coteDet=this.open"><summary style="font-weight:600;cursor:pointer">Voir le détail (${t.L.length} ligne${t.L.length > 1 ? 's' : ''})</summary>
       ${(() => { const jr = o => ymd(new Date(new Date(o.date).getTime() - 5 * 3600e3)), seg = [];
         for (const o of [...t.L].reverse()) { const c = cOf(o), v = num(c.rep.cote); if (v <= 0 || o.type !== 'entree') continue; const k = jr(o), z = seg[seg.length - 1];
-          if (z && z.pc === c.pcCote) { z.fin = k; z.tot += v; z.recu += num(c.montant); } else seg.push({pc:c.pcCote, deb:k, fin:k, tot:v, recu:num(c.montant)}); }
+          if (z && z.pc === c.pcCote) { z.fin = k; z.tot += v; z.recu += num(o.recu); } else seg.push({pc:c.pcCote, deb:k, fin:k, tot:v, recu:num(o.recu)}); }
         return `<div class="lab" style="margin:10px 0 2px">Par période de pourcentage</div>` + seg.map((z, i) => `<div class="l"><span>${i === seg.length - 1 ? (z.deb === z.fin ? 'Le ' + esc(dLy(z.deb)) : 'Depuis le ' + esc(dLy(z.deb))) : (z.deb === z.fin ? 'Le ' + esc(dLy(z.deb)) : 'Du ' + esc(dLy(z.deb)) + ' au ' + esc(dLy(z.fin)))} · <b>${z.pc || '?'} %</b><span class="s"> · sur ${fmt(z.recu)} F reçus</span></span><span class="n ok" style="white-space:nowrap;padding-left:8px">${fmt(z.tot)} F</span></div>`).join('') + (() => { const ex = t.L.filter(o => o.type === 'cotePlus').reduce((a, o) => a + num(cOf(o).rep.cote), 0); return ex ? `<div class="l"><span>Mis de côté en plus, à la main</span><span class="n ok" style="white-space:nowrap;padding-left:8px">${ex > 0 ? '' : '− '}${fmt(Math.abs(ex))} F</span></div>` : ''; })() + `<div class="lab" style="margin:12px 0 2px">Jour par jour</div>`; })()}
       ${(() => { const jr = o => ymd(new Date(new Date(o.date).getTime() - 5 * 3600e3)), G = new Map();
         for (const o of t.L) { const k = jr(o); if (!G.has(k)) G.set(k, []); G.get(k).push(o); }
         return [...G.entries()].map(([k, os]) => { const plus = os.reduce((x, o) => x + Math.max(0, num(cOf(o).rep.cote)), 0), moins = os.reduce((x, o) => x + Math.max(0, -num(cOf(o).rep.cote)), 0);
-          const recu = os.reduce((x, o) => x + (num(cOf(o).rep.cote) > 0 ? num(cOf(o).montant) : 0), 0), pcs = [...new Set(os.filter(o => o.type === 'entree').map(o => cOf(o).pcCote).filter(Boolean))].join(' / ');
+          const recu = os.reduce((x, o) => x + (num(cOf(o).rep.cote) > 0 && o.type === 'entree' ? num(o.recu) : 0), 0), pcs = [...new Set(os.filter(o => o.type === 'entree').map(o => cOf(o).pcCote).filter(Boolean))].join(' / ');
           return `<div style="margin:10px 0 2px;padding:6px 8px;background:var(--sf);border-radius:8px;display:flex;justify-content:space-between;gap:8px"><b>${esc(dLy(k))}${pcs ? ' · ' + pcs + ' %' : ''}</b><b class="ok">${plus ? '+ ' + fmt(plus) + ' F' : ''}${moins ? ' − ' + fmt(moins) + ' F rangé' : ''}</b></div>
             ${recu ? `<div class="note" style="margin:0 0 2px 8px">Argent reçu ce jour-là : ${fmt(recu)} F</div>` : ''}
             ${os.map(o => { const c = cOf(o), v = num(c.rep.cote);
               if (o.type === 'cotePlus') return `<div class="l" style="padding-left:8px"><span>↳ En plus sur ${esc(o.client || '')}<span class="s"> · portée à ${o.pc} %</span></span><span class="n">${v > 0 ? '+ ' : '− '}${fmt(Math.abs(v))}</span></div>`;
               const ex = coteEx(o), tx = ex.reduce((a, x) => a + num(cOf(x).rep.cote), 0), pcT = ex.length ? ex[ex.length - 1].pc : c.pcCote;
               return v > 0
-              ? `<div class="l" style="padding-left:8px;flex-wrap:wrap"><span style="flex:1 1 60%">${esc(o.client || opTitle(o) || '')}<span class="s"> · reçu ${fmt(c.montant)} F · ${c.pcCote || '?'} %${tx ? ` → ${pcT} %` : ''}</span></span><span class="n">+ ${fmt(v)}</span>
+              ? `<div class="l" style="padding-left:8px;flex-wrap:wrap"><span style="flex:1 1 60%">${esc(o.client || opTitle(o) || '')}<span class="s"> · reçu ${fmt(o.recu)} F · ${c.pcCote || '?'} %${tx ? ` → ${pcT} %` : ''}</span></span><span class="n">+ ${fmt(v)}</span>
                 ${UI.coteP === o.id ? `<div class="btns" style="width:100%;margin-top:6px"><input id="cp_pc" inputmode="numeric" placeholder="Nouveau %" value="${pcT || ''}" style="flex:1;min-width:90px"><button class="btn sm p" data-a="cotePlusGo" data-id="${o.id}">Appliquer</button><button class="btn sm g" data-a="cotePlusNo">Retour</button>
-                  <div class="note" style="width:100%">Aujourd'hui ${fmt(v + tx)} F mis de côté sur ${fmt(c.montant)} F reçus. Ex. 30 % = ${fmt(Math.round(c.montant * 0.3 / 100) * 100)} F au total. La différence est prise sur Studio, Dettes, Matériel et Personnel ; l'entrée et le reçu ne changent pas.</div></div>`
+                  <div class="note" style="width:100%">Aujourd'hui ${fmt(v + tx)} F mis de côté sur ${fmt(o.recu)} F reçus. Ex. 30 % = ${fmt(Math.round(num(o.recu) * 0.3 / 100) * 100)} F au total. La différence est prise sur Studio, Dettes, Matériel et Personnel ; l'entrée et le reçu ne changent pas.</div></div>`
                 : `<a href="#" data-a="cotePlusOpen" data-id="${o.id}" style="width:100%;font-size:13px;color:var(--red);margin:-2px 0 4px">Mettre plus de côté ›</a>`}</div>`
               : `<div class="l" style="padding-left:8px"><span>Rangé à la maison<span class="s"> · ${esc(o.compte || '')}</span></span><span class="n">− ${fmt(-v)}</span></div>`; }).join('')}`; }).join(''); })()}</details>` : ''}
     <p class="note">Pris en premier sur chaque argent reçu. Ce bilan n'est visible que par toi ; l'équipe voit seulement « Prélèvement automatique » dans le calcul de chaque saisie.</p></div>`;
@@ -2658,7 +2659,7 @@ const A = {
   cotePlusGo: async t => { if (!admin()) return; const e = S.ops.find(x => x.id === t.dataset.id); if (!e) return;
     const pc = num($('#cp_pc').value); if (pc < 0 || pc > 90) { toast('Mets un pourcentage entre 0 et 90.'); return; }
     const c = cOf(e), deja = num(c.rep.cote) + coteEx(e).reduce((a, x) => a + num(cOf(x).rep.cote), 0);
-    const maxi = Math.max(0, num(c.montant) - num(c.prelev) - num(c.fraisRemb)), cible = Math.min(maxi, Math.round(num(c.montant) * pc / 100 / 100) * 100), m = cible - deja;
+    const maxi = Math.max(0, num(c.montant) - num(c.prelev) - num(c.fraisRemb)), cible = Math.min(maxi, Math.round(num(e.recu) * pc / 100 / 100) * 100), m = cible - deja;
     if (!m) { toast('Rien à changer : c\'est déjà ce montant.'); return; }
     const o = {id:uid(), type:'cotePlus', refId:e.id, client:e.client || '', montant:m, pc, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || e.journeeId || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO(), note:`Mise de côté portée à ${pc} % sur l'entrée de ${e.client || ''}`};
     o.c = calc(o); await DB.add('ops', o); S.ops.push(o); UI.coteP = null; await log('Prélèvement automatique ajusté', `${e.client || ''} · ${fmt(m)} F`);
