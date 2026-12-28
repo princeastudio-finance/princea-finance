@@ -1298,7 +1298,8 @@ function vClient() {
   const tel = (O.find(o => o.tel) || P_.find(p => p.tel) || {}).tel || '', r = resteDe(n);
   return `<a href="#" class="note" data-a="nav" data-v="creances">‹ Créances</a><h1 class="t" style="margin-top:8px">${esc(n)}</h1>
   <div class="stack"><div class="card">${tel ? `<div class="l"><span class="note">Téléphone</span><span>${esc(telAff(tel))}</span></div>` : ''}<div class="l"><span class="note">Reste à payer</span><span class="${r > 0 ? 'neg' : ''}" style="font-weight:700">${r > 0 ? F_(r) : 'À jour ✓'}</span></div>${(credOf(n) || {}).avoir ? `<div class="l"><span class="note">Avance en sa faveur (a trop payé)</span><span class="ok" style="font-weight:700">${F_(credOf(n).avoir)}</span></div>` : ''}
-    ${r > 0 ? `<div class="btns" style="margin-top:8px"><button class="btn sm d" data-a="new" data-t="entree" data-st="reste">+ Enregistrer un paiement</button></div>` : ''}</div>
+    ${r > 0 ? `<div class="btns" style="margin-top:8px"><button class="btn sm d" data-a="new" data-t="entree" data-st="reste">+ Enregistrer un paiement</button></div>` : ''}
+    ${(q => q ? `<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="ppSupp" data-id="${esc(q.id)}">+ Photos en plus à payer</button></div>` : '')(P_.find(p => !p.annule && !p.clos && !sansPaie(p)))}</div>
   <div class="card"><h2>Programmes (${P_.length})</h2>${P_.map(p => progCard(p, true)).join('') || '<p class="note">Aucun programme.</p>'}</div>
   <div class="card"><h2>Paiements (${O.length})</h2>${O.map(o => opRow(o, true)).join('') || '<p class="note">Aucun paiement.</p>'}</div></div>`;
 }
@@ -2611,13 +2612,13 @@ function dossierOf(o) {
 function recuData(o, fin) {
   const c = cOf(o), i = recuInfo(o), {p, orig, H, grace} = dossierOf(o);
   const du = H.reduce((a, x) => a + cOf(x).du, 0), paye = H.reduce((a, x) => a + cOf(x).paye, 0), reste = Math.max(0, du - paye - grace);
-  const suppPlus = H.reduce((a, x) => a + SP(x).n, 0), suppSum = H.reduce((a, x) => a + SP(x).tot, 0);
+  const suppPlus = H.reduce((a, x) => a + SP(x).n, 0), suppSum = H.reduce((a, x) => a + SP(x).tot, 0), suppL = H.map(SP).filter(x => x.on && x.tot);
   const isEvent = (p && p.type === 'evenement') || orig.st === 'evenement' || o.st === 'evenement';
   const items = ((p && p.items) || []).filter(it => String(it.t || '').trim());
   const JJ = p ? (lieuxDe(p).length > 1 ? joursOf(p).map(j => ({...j, lieu:lieuJ(p, j)})) : joursOf(p)) : [];
   const hist = H.map(x => ({date:x.date, m:cOf(x).paye, mx:espOf(x) ? modeOf(x) : '', cur:x.id === o.id, sp:SP(x), id:x.id, sa:!!x.sansAvance})).filter(h => h.m > 0 || h.cur);
   return {...i, no:recuNo(o), emis:new Date(fin ? Date.now() : o.date).toLocaleDateString('fr-FR'), code:o.code || o.ref || (orig && orig.code) || '',
-    prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, grace, aPrix:du > 0, suppPlus, suppSum, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
+    prix:num(orig.prix) || num(o.prix), prixBase:num(orig.prix), recu:c.paye || c.montant, mode:modeOf(o), reste, du, paye, grace, aPrix:du > 0, suppPlus, suppSum, suppL, isEvent, items, sansPrix:!!(p && p.sansPrix), jours:JJ, hist, p,
     label:o.st === 'reste' ? 'Paiement reçu' : reste > 0 ? 'Avance reçue' : 'Montant payé'};
 }
 async function drawDoc(d, fin, dev) {
@@ -2666,7 +2667,8 @@ async function drawDoc(d, fin, dev) {
     line(d.prestation || (qL.length ? qL.shift() : 'Prestation'), d.prixBase ? F_(d.prixBase) : '');
     for (const x of qL) bul(x);
   }
-  if (fin && d.suppSum) line('Photos supplémentaires · ' + d.suppPlus + ' photo' + (d.suppPlus > 1 ? 's' : ''), F_(d.suppSum));
+  // Prix convenu pour les photos en plus : une ligne par paiement qui en contient (« 6 × 5 000 F »).
+  if (!dev && d.suppSum) for (const x of d.suppL || []) line(`Photos supplémentaires · ${x.mode === 'global' ? `${x.n} photo${x.n > 1 ? 's' : ''}` : `${x.n} × ${F_(x.pu)}`}`, F_(x.tot));
   if (d.du && !dev && (d.items.length > 1 || d.suppSum)) { hr(); line(d.suppSum && !fin ? 'Total, photos en plus comprises' : 'Total', F_(d.du), true); }
   if (fin) {
     const L = livsOf(d.p || {}); if (L.length) {
@@ -2744,6 +2746,14 @@ async function buildDevis(p, total) {
   return {...r, name:`Devis ${d.no} ${String(d.client).replace(/[^\p{L}\p{N} _.-]/gu, '')}.pdf`, d, txt, wa:waNum(d.wa || d.tel), waAff:telAff(d.wa || d.tel)};
 }
 async function openRecu(id) { const o = S.ops.find(x => x.id === id); if (!recuOk(o)) return false; UI.rv = {opId:id, ok:false, edit:null}; UI.recuDoc = null; S.view = 'recu'; render(); scrollTo(0, 0); return true; }
+// Photos en plus oubliées : le nombre « prévu » a été augmenté après coup, ou l'équipe a noté plus de photos que prévu, sans prix.
+function suppOubli(o, d, p) {
+  if (!p || !p.id || joursOf(p).length > 1) return null;
+  const nb = num(d.nbPhotos), n0 = num((dossierOf(o).H.find(x => num(x.photosPrevues)) || {}).photosPrevues) || nb, base = Math.min(nb || n0, n0), tot = Math.max(nb, num(p.photosSel));
+  if (!base || tot <= base) return null;
+  if (d.suppPlus) return nb > base && nb - base === d.suppPlus ? {base, tot, n:0} : null; // déjà facturées, mais comptées deux fois
+  return p.suppFacture ? null : {base, tot, n:tot - base};
+}
 function vRecu() {
   const o = S.ops.find(x => x.id === (UI.rv || {}).opId); if (!o) { S.view = 'jour'; return vJour(); }
   const r = UI.recuDoc, ed = UI.rv.edit;
@@ -2764,7 +2774,7 @@ function vRecu() {
     <label class="fld">Prestation<input id="rv_prestation" list="dlp2" value="${esc(d.prestation)}"></label><datalist id="dlp2">${S.prestations.map(p => `<option value="${esc(p.nom)}">`).join('')}</datalist>
     <div class="grid2"><label class="fld">Date du rendez-vous<input id="rv_date" type="date" value="${esc(d.date)}"></label><label class="fld">Heure<input id="rv_heure" type="time" value="${esc(d.heure)}"></label></div>
     <label class="fld">Lieu<input id="rv_lieu" value="${esc(d.lieu)}" placeholder="Studio, Hôtel du Lac…"></label>
-    <div class="grid2"><label class="fld">Nombre de photos (si connu)<input id="rv_nbPhotos" inputmode="numeric" value="${esc(d.nbPhotos)}"></label><label class="fld">Nombre de vidéos (si connu)<input id="rv_nbVideos" inputmode="numeric" value="${esc(d.nbVideos)}"></label></div>
+    <div class="grid2"><label class="fld">Photos prévues au départ (sans les photos en plus)<input id="rv_nbPhotos" inputmode="numeric" value="${esc(d.nbPhotos)}"></label><label class="fld">Nombre de vidéos (si connu)<input id="rv_nbVideos" inputmode="numeric" value="${esc(d.nbVideos)}"></label></div>
     <p class="note">Le changement s'applique au programme du client (page Programmes) et au rendez-vous enregistré. Il est noté dans le journal.</p>
     <div class="btns"><button class="btn p" data-a="rvProg">Enregistrer la correction</button>${cancel}</div></form>`;
   const fPay = admin() ? `<div class="stack" style="margin-top:10px"><p class="note">Un paiement validé ne se modifie pas : on l'annule, puis on le ressaisit correctement. L'ancien reste visible comme « annulé ».</p>
@@ -2787,6 +2797,7 @@ function vRecu() {
     <div class="card"><h2>3. Le paiement</h2>${d.aPrix && d.prix ? L('Montant de la prestation', F_(d.prix)) : ''}${L(d.label, F_(d.recu))}${L('Mode de paiement', esc(d.mode))}${d.aPrix ? L('Reste à payer', F_(d.reste)) : ''}
       ${ed === 'pay' ? fPay : btn('pay', admin() ? 'Annuler et ressaisir le paiement' : 'Signaler une erreur sur le paiement')}</div>
     ${hist ? `<div class="card"><h2>Corrections faites</h2>${hist}</div>` : ''}
+    ${(x => !x || ed ? '' : `<div class="warn"><b>${x.base} photos prévues au départ, ${x.tot} maintenant.</b> ${x.n ? `Les ${x.n} photos en plus n'ont pas de prix : le reçu ne peut pas les détailler. Si l'argent des photos en plus est déjà dans ce paiement, ${admin() ? 'utilise plutôt « Annuler et ressaisir le paiement »' : 'signale plutôt une erreur sur le paiement'}. Si les ${x.tot} photos étaient comprises dans le prix, ne change rien.` : 'Les photos en plus sont comptées deux fois sur le reçu.'}<div class="btns" style="margin-top:8px"><button class="btn sm d" data-a="rvSupp" data-n="${x.n}" data-b="${x.base}" data-t="${x.tot}">${x.n ? `Saisir le paiement des ${x.n} photos en plus` : `Remettre ${x.base} photos prévues`}</button></div></div>`)(suppOubli(o, d, prog))}
     ${man.length ? `<div class="warn"><b>Impossible d'envoyer le reçu pour l'instant.</b> Il manque : ${man.join(', ')}. Corrige le bloc concerné.</div>` : ''}
     ${!r ? `<label style="display:flex;gap:10px;align-items:flex-start;font-size:15px;${man.length || ed ? 'opacity:.45' : ''}"><input type="checkbox" id="rvChk" ${man.length || ed ? 'disabled' : ''} style="width:22px;height:22px;margin:2px 0 0;accent-color:#b0102a;flex:none"> J'ai vérifié : le nom, le numéro, le programme et le paiement sont conformes.</label>` : `<div class="note ok">✓ Vérifié par ${esc(S.me.nom)} à ${tL(UI.rv.at)}</div>`}
   </div>
@@ -2845,11 +2856,18 @@ const RA = {
   rvClient: () => rvClient(),
   rvProg: () => rvProg(),
   rvSignal: async () => { const m = (($('#rv_motif') || {}).value || '').trim(); if (!m) { toast("Explique l'erreur en quelques mots."); return; } const o = S.ops.find(x => x.id === UI.rv.opId); const p = {statut:'annul_dem', motifDemande:m, demandePar:S.me.nom, demandeA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Erreur de paiement signalée', `${opTitle(o)} · ${m}`); UI.rv.edit = null; toast('Signalé à Prince. Le reçu est bloqué en attendant.'); render(); },
+  rvSupp: async t => { const o = S.ops.find(x => x.id === UI.rv.opId), p = recuProg(o), n = +t.dataset.n, b = +t.dataset.b, tot = +t.dataset.t; if (!p) return;
+    if (num(p.nbPhotos) !== b || num(p.photosSel) < tot) { const q = {nbPhotos:b, photosSel:tot, etapes:[...(p.etapes || []), {s:'modif', par:S.me.email, parNom:S.me.nom, quand:nowISO(), note:`${b} photos prévues au départ, ${tot} en tout`}]}; await DB.update('progs', p.id, q); Object.assign(p, q); }
+    if (num(o.photosAff) && num(o.photosAff) !== b) { await DB.update('ops', o.id, {photosAff:b}); o.photosAff = b; }
+    await log('Photos prévues corrigées', `${p.client} · ${b} prévues, ${tot} en tout`); UI.recuDoc = null;
+    if (!n) { toast('Corrigé'); render(); return; }
+    F = newForm('entree', {st:'reste', client:p.client || '', tel:p.tel || '', wa:p.wa || '', prestation:p.prestation || '', progId:p.id, sp_on:true, sp_n:String(n), sp_mode:'unit'}); UI.rv = null; S.view = 'saisir'; render(); scrollTo(0, 0); },
   rvResaisir: async () => { const m = (($('#rv_motif') || {}).value || '').trim(); if (!m) { toast("Indique le motif de l'annulation."); return; } const o = S.ops.find(x => x.id === UI.rv.opId);
     const p = {statut:'annulee', motifAnnul:m, annulePar:S.me.nom, annuleA:nowISO()}; await DB.update('ops', o.id, p); Object.assign(o, p); await log('Opération annulée pour ressaisie', `${opTitle(o)} · ${m}`);
     const lp = S.progs.find(q => q.opId === o.id) || (o.progId && S.progs.find(q => q.id === o.progId)); await progApresAnnul(o);
     const keep = ['st','client','tel','wa','payeur','payeurTel','prestation','prix','recu','compte','frais','fraisMode','photos','manuel','aff','rdvDate','rdvHeure','jours','photosPrevues','videosPrevues','items','ref','note'];
     const x = {}; for (const k of keep) if (o[k] != null) x[k] = String(o[k]);
+    if (SP(o).on) { const y = SP(o); Object.assign(x, {sp_on:true, sp_n:String(y.n), sp_mode:y.mode, sp_pu:String(y.pu || ''), sp_pn:String(y.pn || ''), sp_tot:String(y.tot)}); }
     if (espOf(o)) { x.mixte = true; x.espP = String(espOf(o)); }
     if (o.code) x.ref = o.code;
     if (lp) x.progId = lp.id;

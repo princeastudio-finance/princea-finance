@@ -180,6 +180,9 @@ séance » : cases « En espèces » et « Par Mobile Money » + SIM (`decls[].e
 Déclarations en attente : « Corriger » (même rang, `modA`/`modPar`), « Retirer » (`ok:'ecarte'`, `retire`, jamais effacée du
 tableau car `declIdx` = rang), par leur auteur ou la saisie ; alerte si de l'argent est déjà déclaré (remplacer ou ajouter).
 Le programme est relu avant d'écrire (`progFrais`) ; la saisie est bloquée si la déclaration a changé entre-temps (`declMod`).
+Photos en plus sur le reçu : ligne avec leur prix (`suppL`) ; alerte dans « Vérifier le reçu » quand le nombre prévu a été
+augmenté sans prix (`suppOubli`, `rvSupp`, cas Geneviève 6 prévues + 6 en plus) ; fiche client : « + Photos en plus à payer »
+même si le client est à jour ; « Annuler et ressaisir » garde les photos en plus.
 Règles Firebase inchangées (1.17.0).
 
 ## À faire / en attente
