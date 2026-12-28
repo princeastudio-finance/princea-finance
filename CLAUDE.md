@@ -173,6 +173,15 @@ carte « Priorité de la semaine » (staff), orange la veille, rouge le jour, «
 (`o.tontine` = lundi de la semaine), réserve choisie par l'équipe, verte avec le nom. Règles Firebase 1.17.0 nécessaires
 (collection `depots`, rôle `depot`) : sans elles, le reste de l'appli marche mais pas les fiches de dépôt.
 
+1.18.0 (préparée le 28/12/2026, testée en démo, **pas encore en ligne** : attendre le « oui » de Prince) : **paiement en deux
+moyens** (espèces + MoMo). Une seule opération : `mixte`, `espP` = part espèces (Caisse), `compte` = la SIM, `recu` = le total
+(`espOf`, `momoOf`, `compteTxt`) ; frais MoMo calculés sur la part MoMo seulement ; un seul reçu avec le détail. « Après la
+séance » : cases « En espèces » et « Par Mobile Money » + SIM (`decls[].esp/momo/sim`), « déjà payé selon le client » à part.
+Déclarations en attente : « Corriger » (même rang, `modA`/`modPar`), « Retirer » (`ok:'ecarte'`, `retire`, jamais effacée du
+tableau car `declIdx` = rang), par leur auteur ou la saisie ; alerte si de l'argent est déjà déclaré (remplacer ou ajouter).
+Le programme est relu avant d'écrire (`progFrais`) ; la saisie est bloquée si la déclaration a changé entre-temps (`declMod`).
+Règles Firebase inchangées (1.17.0).
+
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
