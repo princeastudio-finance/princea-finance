@@ -478,10 +478,10 @@ async function syncAll(bg) {
 // Remise à zéro faite sur un autre téléphone : on vide la mémoire et on recharge (vérifié toutes les 5 minutes au plus).
 let RESET_T = 0;
 async function resetCheck() {
-  if (!staff() || Date.now() - RESET_T < 5 * 60000 || S.online === false) return false;
+  if (Date.now() - RESET_T < 5 * 60000 || S.online === false) return false;
   RESET_T = Date.now();
-  try { const g = await DB.get('params', 'general'); const r = g && g.resetAt;
-    if (r && r !== S.params.resetAt && r !== LS.get('pf_resetAt', '')) { LS.set('pf_resetAt', r); await cacheClear().catch(() => {}); toast('Prince a remis les données à zéro : rechargement…'); setTimeout(() => location.reload(), 1200); return true; }
+  try { const g = await DB.get('params', staff() ? 'general' : 'equipe'); const r = g && g.resetAt; // l'équipe technique ne lit que « equipe »
+    if (r && !(staff() && r === S.params.resetAt) && r !== LS.get('pf_resetAt', '')) { LS.set('pf_resetAt', r); await cacheClear().catch(() => {}); toast('Prince a remis les données à zéro : rechargement…'); setTimeout(() => location.reload(), 1200); return true; }
   } catch (e) { console.warn(e); }
   return false;
 }
@@ -642,6 +642,9 @@ async function enterApp() {
   S.phase = 'loading'; render();
   try {
     S.progs = []; S.ops = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.depots = []; SYNC.last = {};
+    // Remise à zéro : l'équipe technique et la personne des dépôts la voient dans « equipe » (elles ne lisent pas les réglages).
+    if (!staff()) { const q = await DB.get('params', 'equipe').catch(() => null);
+      if (q && q.resetAt && LS.get('pf_resetAt', '') !== q.resetAt) { await cacheClear().catch(() => {}); SYNC.last = {}; LS.set('pf_resetAt', q.resetAt); } }
     if (depR()) { await syncColl('depots').catch(e => console.warn(e)); throw 'prog'; }
     await syncColl('progs').catch(e => console.warn(e)); S.equipeNoms = ((await DB.get('params', 'equipe').catch(() => null)) || {}).noms || [];
     if (!staff()) throw 'prog';
@@ -1718,7 +1721,7 @@ function eReglages() {
   <div class="card stack"><h2>Sauvegarde Excel</h2><p class="note">Un fichier Excel avec tout ce qui est enregistré : résumé, opérations, programmes, créances, journées, journal et SMS MoMo. Tu peux le faire quand tu veux, par exemple chaque fin de mois.</p>
     <div class="btns"><button class="btn d" data-a="xlsSave">Télécharger la sauvegarde Excel</button></div></div>
   <div class="card stack" style="border-color:#b0102a"><h2 class="neg">Repartir de zéro</h2>
-    <p class="note"><b>Efface :</b> les opérations, les programmes, les créances, les journées, le journal et les SMS MoMo. Les codes de reçu repartent à 0001.<br><b>Garde :</b> l'équipe et les accès, les réglages, les pourcentages et la liste des prestations.</p>
+    <p class="note"><b>Efface :</b> les opérations, les programmes, les créances, les journées, les fiches de dépôt, la mise de côté, le journal et les SMS MoMo. Les soldes repartent à 0 et les codes de reçu repartent à 0001.<br><b>Garde :</b> l'équipe et les accès, les réglages, les pourcentages et la liste des prestations.</p>
     ${UI.rs ? `<div class="stack" style="gap:8px">
       <div class="btns"><button class="btn sm d" data-a="xlsSave">1. Télécharger d'abord la sauvegarde</button>${UI.rsSaved ? '<span class="note" style="color:#1f7a3f;align-self:center">✓ Sauvegarde téléchargée</span>' : ''}</div>
       ${UI.rsSaved ? '' : `<label style="display:flex;gap:8px;align-items:center;font-size:14px"><input type="checkbox" id="rs_sans" style="width:20px;height:20px"> Je ne veux pas de sauvegarde</label>`}
@@ -1949,7 +1952,7 @@ function retardMin(p, mark) { if (!p.date || !p.heure || !mark) return null; ret
 const retardTxt = m => m == null ? '' : m <= 5 ? 'à l\'heure' : m < 60 ? m + ' min de retard' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') + ' de retard';
 const needArrival = p => !p.absent && !p.annule && p.date === today() && p.heure && p.statut === 'prevu' && !(horsStudio(p) ? p.surPlace : p.arrivee) && Date.now() > new Date(p.date + 'T' + p.heure).getTime() + 15 * 60000;
 
-async function syncEquipe() { if (!admin()) return; const noms = S.users.filter(u => u.role === 'prog' && u.actif).map(u => u.nom); try { await DB.set('params', 'equipe', {noms}); S.equipeNoms = noms; } catch (e) { console.warn(e); } }
+async function syncEquipe() { if (!admin()) return; const noms = S.users.filter(u => u.role === 'prog' && u.actif).map(u => u.nom); try { await DB.set('params', 'equipe', {noms, ...(S.params.resetAt ? {resetAt:S.params.resetAt} : {})}); S.equipeNoms = noms; } catch (e) { console.warn(e); } }
 async function userChange(t) {
   const u = S.users.find(x => x.id === (t.dataset.role || t.dataset.id)); if (!u) return;
   const p = t.dataset.role ? {role:t.value} : {[t.dataset.flag]:t.checked};
@@ -3049,8 +3052,8 @@ const A = {
     toast('Effacement en cours…');
     try { let n = 0;
       for (const c of ['ops', 'progs', 'journees', 'inbox', 'journal', 'compteurs', 'depots']) { const ids = (await DB.all(c)).map(x => x.id); n += ids.length; await DB.delAll(c, ids); }
-      const resetAt = nowISO(); await DB.set('params', 'general', {...S.params, resetAt, resetPar:S.me.nom}); S.params.resetAt = resetAt; LS.set('pf_resetAt', resetAt);
-      await cacheClear().catch(() => {}); S.ops = []; S.progs = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.journal = []; SYNC.last = {};
+      const resetAt = nowISO(); await DB.set('params', 'general', {...S.params, resetAt, resetPar:S.me.nom}); S.params.resetAt = resetAt; LS.set('pf_resetAt', resetAt); await syncEquipe();
+      await cacheClear().catch(() => {}); S.ops = []; S.progs = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.journal = []; S.depots = []; SYNC.last = {};
       await log('Remise à zéro', `${n} éléments effacés par ${S.me.nom}`); UI.rs = false; UI.rsSaved = false; S.view = 'jour'; toast('Tout est effacé. Tu repars de zéro.'); render(); scrollTo(0, 0);
     } catch (e) { console.error(e); toast(String(e.code || e.message || e).includes('permission') ? "Firebase refuse l'effacement : publie d'abord les nouvelles règles (version 1.14.6)." : "L'effacement s'est arrêté. Réessaie."); } },
   saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil, cote:Math.min(50, num($('#pp_cote').value)), cote2:Math.min(50, num($('#pp_cote2').value)), cote2Des:$('#pp_cote2Des').value || '', fondsCaisse:num(($('#pp_fondsCaisse') || {}).value), tontine:num(($('#pp_tontine') || {}).value), tontineFrais:num(($('#pp_tontineFrais') || {}).value), tontineJour:num(($('#pp_tontineJour') || {}).value) || 4};

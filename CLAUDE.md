@@ -183,6 +183,8 @@ Le programme est relu avant d'écrire (`progFrais`) ; la saisie est bloquée si 
 Photos en plus sur le reçu : ligne avec leur prix (`suppL`) ; alerte dans « Vérifier le reçu » quand le nombre prévu a été
 augmenté sans prix (`suppOubli`, `rvSupp`, cas Geneviève 6 prévues + 6 en plus) ; fiche client : « + Photos en plus à payer »
 même si le client est à jour ; « Annuler et ressaisir » garde les photos en plus.
+Remise à zéro : le signal `resetAt` est aussi écrit dans `params/equipe`, car l'équipe technique et le rôle `depot` ne lisent
+pas `general` (avant, leurs téléphones gardaient les anciens programmes et fiches de dépôt) ; `S.depots` vidé aussi.
 Règles Firebase inchangées (1.17.0).
 
 ## À faire / en attente
@@ -190,7 +192,8 @@ Règles Firebase inchangées (1.17.0).
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont
   lisibles par la saisie dans les données (même besoin d'une collection à part).
 - Vérifier que le chef technique (Jean) peut bien créer un programme (règles 1.13).
-- Règles Firebase 1.17.0 à coller (collection `depots`, rôle `depot`), puis créer l'accès de la personne des dépôts
+- Règles Firebase 1.17.0 complètes données à Prince le 29/12/2026 (création dans `inbox` fermée : raccourci MoMo mis de côté).
+  Reste à créer l'accès de la personne des dépôts
   (Mon espace › Équipe, rôle « Dépôts microfinance seulement »).
 - Tester la 1.17.0 sur une vraie journée (carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
