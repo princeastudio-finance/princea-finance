@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.18.0** (mise en ligne le 29/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.18.1** (mise en ligne le 29/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -187,7 +187,7 @@ Remise à zéro : le signal `resetAt` est aussi écrit dans `params/equipe`, car
 pas `general` (avant, leurs téléphones gardaient les anciens programmes et fiches de dépôt) ; `S.depots` vidé aussi.
 Règles Firebase inchangées (1.17.0).
 
-1.18.1 (préparée le 29/12/2026, **pas encore en ligne**) : Mon espace › **Dépôts** (`eDepots`, admin) : suivi des fiches (fait, en
+1.18.1 (29/12/2026) : Mon espace › **Dépôts et envois** (`eDepots`, admin, avec mise de côté et prélèvement manuel) : suivi des fiches (fait, en
 retard, par qui, montants différents), qui a l'accès, et aperçu exact de l'écran de la personne des dépôts (`depApercu` appelle
 `vDepots` avec le rôle `depot`, boutons retirés ; exemple s'il n'y a aucune fiche à faire). **Mise de côté ouverte à
 l'assistante** (choix de Prince) : drapeau `voitCote` sur `users`, coché par Prince dans Équipe et accès (non par défaut, donc la
@@ -206,7 +206,9 @@ Réglages `manVers` ('' = fiche de dépôt comme avant ; SIM ou compte à part `
 - Règles Firebase 1.17.0 complètes données à Prince le 29/12/2026 (création dans `inbox` fermée : raccourci MoMo mis de côté).
   Reste à créer l'accès de la personne des dépôts
   (Mon espace › Équipe, rôle « Dépôts microfinance seulement »).
-- Tester la 1.18.0 sur une vraie journée (paiement espèces + MoMo, déclaration corrigée ou retirée, prix des photos en plus sur le reçu, carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Réglages à faire par Prince après la 1.18.1 : `manVers` = « Un autre numéro MTN » (numéro à part, ni sa SIM ni celle de
+  l'assistante ; demander s'il y a déjà un solde), case « Voit la mise de côté » de l'assistante.
+- Tester la 1.18.1 sur une vraie journée (confirmations d'envoi, paiement espèces + MoMo, déclaration corrigée ou retirée, prix des photos en plus sur le reçu, carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
