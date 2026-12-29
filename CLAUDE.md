@@ -193,6 +193,10 @@ retard, par qui, montants différents), qui a l'accès, et aperçu exact de l'é
 l'assistante** (choix de Prince) : drapeau `voitCote` sur `users`, coché par Prince dans Équipe et accès (non par défaut, donc la
 secrétaire ne voit rien) ; elle voit la carte, le % et les montants, et enregistre « J'ai remis … à Prince » (dépense `aff:'cote'`) ;
 « Mettre plus de côté » reste à Prince (`voitCote()`). « Reste à répartir » reste visible (choix de Prince). Règles inchangées.
+**Prélèvement manuel envoyé sur un numéro MoMo** (demande de Prince), avec confirmation par Prince ou l'assistante (nom, heure) :
+Réglages `manVers` ('' = fiche de dépôt comme avant ; SIM ou compte à part `CPT_MAN`) et `manDes` (depuis quand) ; `manStats`,
+`manCard`, confirmation = transfert `manEnvoi` ; retiré de `carnetsDu` ; l'argent reste dans l'enveloppe prélèvements
+(abonnements, internet, dettes : « Payer avec cet argent »). Les deux cartes montrent « En attente depuis » et les confirmations.
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
