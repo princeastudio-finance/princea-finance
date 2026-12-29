@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.17.0** (mise en ligne le 27/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.18.0** (mise en ligne le 29/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -173,7 +173,7 @@ carte « Priorité de la semaine » (staff), orange la veille, rouge le jour, «
 (`o.tontine` = lundi de la semaine), réserve choisie par l'équipe, verte avec le nom. Règles Firebase 1.17.0 nécessaires
 (collection `depots`, rôle `depot`) : sans elles, le reste de l'appli marche mais pas les fiches de dépôt.
 
-1.18.0 (préparée le 28/12/2026, testée en démo, **pas encore en ligne** : attendre le « oui » de Prince) : **paiement en deux
+1.18.0 (29/12/2026) : **paiement en deux
 moyens** (espèces + MoMo). Une seule opération : `mixte`, `espP` = part espèces (Caisse), `compte` = la SIM, `recu` = le total
 (`espOf`, `momoOf`, `compteTxt`) ; frais MoMo calculés sur la part MoMo seulement ; un seul reçu avec le détail. « Après la
 séance » : cases « En espèces » et « Par Mobile Money » + SIM (`decls[].esp/momo/sim`), « déjà payé selon le client » à part.
@@ -195,7 +195,7 @@ Règles Firebase inchangées (1.17.0).
 - Règles Firebase 1.17.0 complètes données à Prince le 29/12/2026 (création dans `inbox` fermée : raccourci MoMo mis de côté).
   Reste à créer l'accès de la personne des dépôts
   (Mon espace › Équipe, rôle « Dépôts microfinance seulement »).
-- Tester la 1.17.0 sur une vraie journée (carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
+- Tester la 1.18.0 sur une vraie journée (paiement espèces + MoMo, déclaration corrigée ou retirée, prix des photos en plus sur le reçu, carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
   paiement après séance, clôture du soir, « Après la séance » rempli par Jean) ;
   Jean a besoin de `peutValider` pour voir la carte « Après la séance ».
 - Guides d'utilisation (chef technique, assistante de direction) faits le 21/12/2026 dans Claude Docs, hors dépôt.
