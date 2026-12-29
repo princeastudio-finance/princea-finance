@@ -45,7 +45,7 @@ La config Firebase web (`FIREBASE_CONFIG`) est publique par nature, c'est normal
 - Hooks de test en démo : `window.__S` (état) et `window.__T` (buildRecu, buildBon, recuData, livsOf, paieOf).
 
 ### Collections Firestore
-`users` (rôle, actif, codeHash, drapeaux peutValider / peutLivrer / peutCreer), `params` (`general` = réglages,
+`users` (rôle, actif, codeHash, drapeaux peutValider / peutLivrer / peutCreer / voitCote), `params` (`general` = réglages,
 `equipe` = noms), `prestations` (liste, sans prix), `ops` (toutes les opérations d'argent), `journees`
 (ouverture/clôture, pointage caisse et SIM), `journal` (historique), `inbox` (SMS MoMo envoyés par le
 raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes de reçu PA-année-0001),
@@ -63,14 +63,18 @@ raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes d
 - **Répartition** de chaque entrée (après frais inclus et prélèvements) : Studio 40 %, Dettes 25 %,
   Matériel 20 %, Personnel 15 % (réglable). Arrondi au 500 ; le Studio prend le reste.
 - **Prélèvements** : 500 F par photo (`parPhoto`) + prélèvement manuel (500 F proposé dès qu'il y a des photos).
-  Enveloppe « Prélèvements » pour abonnements, internet… Enveloppe « frais de retrait » MoMo à part.
+  Enveloppe « Prélèvements » pour abonnements, internet, dettes… Enveloppe « frais de retrait » MoMo à part.
+  Le prélèvement manuel est envoyé sur un **numéro MTN à part** ; Prince ou l'assistante **confirme** chaque envoi (nom, heure).
+- **Mise de côté** (10 %, puis 5 % dès le 01/01/2027) : argent de Prince, pris en premier sur chaque argent reçu. L'assistante
+  (si Prince coche sa case) la voit, la lui remet et confirme ; la secrétaire et l'équipe technique ne la voient pas.
+- **Suivi** : tout est dans Mon espace › « Dépôts et envois » (Prince seulement).
 - **Frais MoMo** : inclus par le client / non inclus (le studio paie) / à ajouter au reste dû.
 - **Types d'entrée** (`st`) : prestation (nouvelle), reste (paiement de reste / après séance, avec photos en
   plus possibles), evenement, simple, reprise (créance d'avant l'appli), remise (grâce accordée).
 - **Réservation sans avance** (`sansAvance`) : 0 F reçu, aucun compte touché, programme créé, créance du total.
 - **Créances** : calculées par client (clé = nom normalisé, `ckey`) à partir des opérations validées.
 - **Grâce** (« Faire grâce », admin) : opération `remise`, baisse la créance sans mouvement d'argent.
-- **Comptes** : SIM Prince, SIM Assistante, Caisse, Microfinance. Un dépôt = transfert vers Microfinance ;
+- **Comptes** : SIM Prince, SIM Assistante, Caisse, Microfinance (+ « MoMo prélèvements » si réglé). Un dépôt = transfert vers Microfinance ;
   un retrait = transfert Microfinance → Caisse puis dépense avec son enveloppe. Retrait limité au solde.
 - **Journée** : ouverte le matin, clôturée le soir avec pointage (caisse obligatoire, SIM facultatives) ;
   les écarts sont notés et expliqués (forfait, transport, nourriture…), « solde de départ » la 1re fois.
@@ -85,7 +89,7 @@ raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes d
   classe seule les forfaits, propose « Électricité (SBEE) », reconnaît les transferts de l'assistante
   (numéro dans Réglages). Les SMS reçus par l'ancienne méthode arrivent dans `inbox`.
 - **Sauvegarde Excel** (Réglages) : .xlsx fait dans le téléphone (zip maison, sans librairie), 7 onglets.
-- **Repartir de zéro** (Réglages, admin) : efface ops, progs, journees, inbox, journal, compteurs ;
+- **Repartir de zéro** (Réglages, admin) : efface ops, progs, journees, inbox, journal, compteurs, depots ;
   garde users, params, prestations. Sauvegarde proposée d'abord, mot EFFACER, double confirmation.
 
 ## Historique récent
