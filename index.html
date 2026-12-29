@@ -1458,7 +1458,7 @@ const manDe = o => { const c = cOf(o); return num(c.prelev) - num(c.prelevPhotos
 // Plus vieux montant pas encore couvert par les confirmations (L trié du plus ancien au plus récent).
 function attDepuis(L, couvert) { for (const x of L) { if (couvert < x.m) return x.date; couvert -= x.m; } return ''; }
 const attTxt = d => d ? `<div class="l"><span>En attente depuis</span><span class="n ${ymd(d) < today() ? 'neg' : ''}">${dL(d)}${ymd(d) < today() ? ' · à faire' : ''}</span></div>` : '';
-const confL = (L, n) => L.length ? `<div class="lab" style="margin-top:10px">Dernières confirmations</div>${L.slice(0, n).map(o => `<div class="l"><span>✓ ${dL(o.date)} à ${tL(o.date)}<span class="s"> · par ${esc(o.validePar || o.parNom || '')} · depuis ${esc(o.de || o.compte || '')}</span></span><span class="n ok">${F_(num(o.montant) - num(o.fraisMomo))}</span></div>`).join('')}` : '';
+const confL = (L, n) => L.length ? `<div class="lab" style="margin-top:10px">Dernières confirmations</div>${L.slice(0, n).map(o => `<div class="l"><span style="flex:1;min-width:0">✓ ${dL(o.date)} à ${tL(o.date)}<span class="s"> · par ${esc(o.validePar || o.parNom || '')} · depuis ${esc(o.de || o.compte || '')}</span></span><span class="n ok" style="white-space:nowrap;padding-left:8px;flex:none">${F_(num(o.montant) - num(o.fraisMomo))}</span></div>`).join('')}` : '';
 function manStats() {
   const v = manVers(), V = valid().filter(manApres), E = []; let deja = 0, sent = 0, dep = 0, depV = 0;
   for (const o of V) {
