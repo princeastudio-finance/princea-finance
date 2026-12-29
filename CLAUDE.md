@@ -189,7 +189,10 @@ Règles Firebase inchangées (1.17.0).
 
 1.18.1 (préparée le 29/12/2026, **pas encore en ligne**) : Mon espace › **Dépôts** (`eDepots`, admin) : suivi des fiches (fait, en
 retard, par qui, montants différents), qui a l'accès, et aperçu exact de l'écran de la personne des dépôts (`depApercu` appelle
-`vDepots` avec le rôle `depot`, boutons retirés ; exemple s'il n'y a aucune fiche à faire). Règles Firebase inchangées.
+`vDepots` avec le rôle `depot`, boutons retirés ; exemple s'il n'y a aucune fiche à faire). **Mise de côté ouverte à
+l'assistante** (choix de Prince) : drapeau `voitCote` sur `users`, coché par Prince dans Équipe et accès (non par défaut, donc la
+secrétaire ne voit rien) ; elle voit la carte, le % et les montants, et enregistre « J'ai remis … à Prince » (dépense `aff:'cote'`) ;
+« Mettre plus de côté » reste à Prince (`voitCote()`). « Reste à répartir » reste visible (choix de Prince). Règles inchangées.
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
