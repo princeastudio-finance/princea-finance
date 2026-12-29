@@ -187,6 +187,10 @@ Remise à zéro : le signal `resetAt` est aussi écrit dans `params/equipe`, car
 pas `general` (avant, leurs téléphones gardaient les anciens programmes et fiches de dépôt) ; `S.depots` vidé aussi.
 Règles Firebase inchangées (1.17.0).
 
+1.18.1 (préparée le 29/12/2026, **pas encore en ligne**) : Mon espace › **Dépôts** (`eDepots`, admin) : suivi des fiches (fait, en
+retard, par qui, montants différents), qui a l'accès, et aperçu exact de l'écran de la personne des dépôts (`depApercu` appelle
+`vDepots` avec le rôle `depot`, boutons retirés ; exemple s'il n'y a aucune fiche à faire). Règles Firebase inchangées.
+
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
   (demande de mettre l'argent dans une collection à part, lisible par staff seulement) ; les dépenses perso de Prince sont

@@ -147,7 +147,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.18.0";
+const VERSION = "1.18.1";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -1594,10 +1594,32 @@ async function buildFiche(d) {
 }
 
 /* ---------- Mon espace (Prince) ---------- */
+/* ---------- Dépôts : suivi et aperçu de l'écran de la personne des dépôts (Prince) ---------- */
+// Dessine l'écran avec le vrai code (vDepots) comme si la personne était connectée : l'aperçu ne peut pas être différent du sien.
+function depApercu(ex) {
+  const me = S.me, D = S.depots, u = S.users.find(x => x.role === 'depot' && x.actif);
+  try {
+    S.me = {role:'depot', nom:(u || {}).nom || 'Personne des dépôts', email:(u || {}).email || ''};
+    if (ex) { const l = new Date(); l.setDate(l.getDate() + 1); l.setHours(11, 30, 0, 0); const parts = {c30_t:8000, c30_e:9000, c10_t:3000, c10_e:0, cph_t:4000, cph_e:500}; S.depots = [{id:'EXEMPLE', jour:nowISO(), limite:l.toISOString(), statut:'a_faire', parts, neg:[], garde:0, total:depTot(parts)}]; }
+    return vDepots().replace(/ data-a="[^"]*"/g, '').replace(/ id="[^"]*"/g, '');
+  } finally { S.me = me; S.depots = D; }
+}
+function eDepots() {
+  const D = (S.depots || []).filter(d => d.statut !== 'rien').sort((a, b) => a.jour < b.jour ? 1 : -1), U = S.users.filter(u => u.role === 'depot');
+  const tard = d => new Date(d.statut === 'fait' ? d.faitA : Date.now()) > new Date(d.limite), ex = !D.some(d => d.statut === 'a_faire');
+  const nF = D.filter(d => d.statut === 'fait'), nR = D.filter(tard);
+  return `<div class="cols"><div class="stack">
+    <div class="card"><h2>Suivi des dépôts</h2>${D.length ? `<p class="note">${nF.length} fait${nF.length > 1 ? 's' : ''} · ${D.length - nF.length} à faire · ${nR.length} en retard ou après 11 h 30</p>` + D.slice(0, 30).map(d => { const re = d.reel || d.parts, df = d.statut === 'fait' ? CPARTS.filter(x => num(re[x.k]) !== num(d.parts[x.k])) : [];
+      return `<div class="row"><div style="flex:1;min-width:0"><div style="font-weight:600">Journée du ${dL(d.jour)}</div><div class="s">${d.statut === 'fait' ? `Validé par ${esc(d.faitNom || '')}${d.faitRole && d.faitRole !== 'depot' ? ' (à sa place)' : ''} le ${dL(d.faitA)} à ${tL(d.faitA)}` : `À faire avant le ${dL(d.limite)} à 11 h 30`}</div>${df.length ? `<div class="s neg">${df.map(x => `${esc(CPL(x.k))} : ${fmt(re[x.k])} au lieu de ${fmt(d.parts[x.k])}`).join('<br>')}</div>` : ''}</div><div style="text-align:right"><span class="n">${F_(d.statut === 'fait' ? depTot(re) : d.total)}</span><div class="s ${tard(d) ? 'neg' : d.statut === 'fait' ? 'ok' : ''}">${d.statut === 'fait' ? (tard(d) ? 'Fait en retard' : '✓ Fait') : tard(d) ? 'En retard' : 'À faire'}</div></div></div>`; }).join('') : '<p class="note">Aucune fiche pour l\'instant : elle arrive après la clôture du soir.</p>'}</div>
+    <div class="card"><h2>Qui a cet accès ?</h2>${U.length ? U.map(u => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(u.nom)}</div><div class="s">${esc(u.email)}</div></div><span class="${u.actif ? 'ok' : 'neg'}">${u.actif ? 'Actif' : 'Coupé'}</span></div>`).join('') : '<p class="note">Personne pour l\'instant.</p>'}<div class="btns" style="margin-top:8px"><button class="btn sm g" data-a="sub" data-v="equipe">${U.length ? 'Gérer son accès' : 'Créer son accès'}</button></div>
+      <p class="note"><b>Son écran montre :</b> les fiches à déposer, les montants par carnet, et les dépôts faits depuis moins de 20 h.<br><b>Il ne montre pas :</b> les clients, les programmes, les créances, les soldes, les réserves, les réglages, ni ta mise de côté.</p></div></div>
+  <div class="stack"><div class="card" style="border:2px dashed var(--edge)"><h2>Ce qu'elle voit sur son téléphone</h2><p class="note">Aperçu seulement : les boutons ne marchent pas ici.${ex ? ' <b>Aucun dépôt à faire en ce moment : les montants ci-dessous sont un exemple.</b>' : ' Ce sont les vraies fiches du moment.'}</p>
+    <div inert id="depApercu" style="pointer-events:none;border:1px solid var(--line);border-radius:16px;padding:12px;margin-top:8px">${depApercu(ex)}</div></div></div></div>`;
+}
 function vEspace() {
   if (!admin()) return vJour();
-  const subs = [['reserves','Réserves et comptes'],['ops','Opérations'],['journal',"Journal d'activité"],['perso','Mes dépenses perso'],['simA',"SIM de l'assistante"],['momo','MoMo abandonnés'],['equipe','Équipe et accès'],['travaux','Stats travaux'],['reglages','Réglages']];
-  const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, perso:ePerso, simA:eSimA, equipe:eEquipe, travaux:eTravaux, reglages:eReglages}[S.sub] || eReserves;
+  const subs = [['reserves','Réserves et comptes'],['ops','Opérations'],['journal',"Journal d'activité"],['perso','Mes dépenses perso'],['simA',"SIM de l'assistante"],['momo','MoMo abandonnés'],['depots','Dépôts'],['equipe','Équipe et accès'],['travaux','Stats travaux'],['reglages','Réglages']];
+  const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, perso:ePerso, simA:eSimA, depots:eDepots, equipe:eEquipe, travaux:eTravaux, reglages:eReglages}[S.sub] || eReserves;
   return `<h1 class="t">Mon espace</h1><div class="sub">${subs.map(([k, l]) => `<button class="btn sm ${S.sub === k ? 'd' : 'g'}" data-a="sub" data-v="${k}">${l}</button>`).join('')}</div>${body()}`;
 }
 function coteStats() {
