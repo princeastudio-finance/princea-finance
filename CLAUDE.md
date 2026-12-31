@@ -2,7 +2,7 @@
 
 Appli web de gestion de **PrinceA Studio** (studio photo, vidéo, déco, make-up à Akpakpa Sénadé, Cotonou, Bénin).
 Le responsable est **Prince AMOUSSOU**. Écris toujours « PrinceA Studio » (le A collé), jamais « PAS Studio ».
-Version en ligne au moment de cette fiche : **1.18.1** (mise en ligne le 29/12/2026) (variable `VERSION` dans `index.html`).
+Version en ligne au moment de cette fiche : **1.18.2** (mise en ligne le 31/12/2026) (variable `VERSION` dans `index.html`).
 
 ## Règles de travail avec Prince (à respecter à chaque session)
 
@@ -202,7 +202,7 @@ Réglages `manVers` ('' = fiche de dépôt comme avant ; SIM ou compte à part `
 `manCard`, confirmation = transfert `manEnvoi` ; retiré de `carnetsDu` ; l'argent reste dans l'enveloppe prélèvements
 (abonnements, internet, dettes : « Payer avec cet argent »). Les deux cartes montrent « En attente depuis » et les confirmations.
 
-1.18.2 (préparée le 31/12/2026, **pas encore en ligne**) : journal relu quand Prince l'ouvre (`syncJournal` ; avant, il était lu une
+1.18.2 (31/12/2026) : journal relu quand Prince l'ouvre (`syncJournal` ; avant, il était lu une
 seule fois à l'ouverture de l'appli, donc les connexions suivantes ne se voyaient pas), appareil et version notés à la connexion,
 « Appli rouverte » noté aussi, « Vu la dernière fois » dans Équipe. Déclaration changée pendant la saisie : bandeau et « Prendre ce
 montant et continuer » (`declPb`, `declRepr`), rien n'est perdu. Messages affichés selon leur longueur. « Après la séance » :
@@ -218,6 +218,9 @@ Mise de côté maintenue à 10 %. Règles Firebase inchangées. Prince trouve qu
 - Règles Firebase 1.17.0 complètes données à Prince le 29/12/2026 (création dans `inbox` fermée : raccourci MoMo mis de côté).
   Reste à créer l'accès de la personne des dépôts
   (Mon espace › Équipe, rôle « Dépôts microfinance seulement »).
+- Prince repart de zéro pour la nouvelle année 2027 (remise à zéro, puis saisies « de façon ponctuelle », au jour le jour).
+- 1.18.3 en préparation (à montrer à Prince avant) : saisie simple avec « Plus de détails », Mon espace › Suivi des modifications.
+  Même appli, mêmes calculs : Prince ne veut **pas** de nouvelle application.
 - Réglages à faire par Prince après la 1.18.1 : `manVers` = « Un autre numéro MTN » (numéro à part, ni sa SIM ni celle de
   l'assistante ; demander s'il y a déjà un solde), case « Voit la mise de côté » de l'assistante.
 - Tester la 1.18.1 sur une vraie journée (confirmations d'envoi, paiement espèces + MoMo, déclaration corrigée ou retirée, prix des photos en plus sur le reçu, carnets et fiche de dépôt, dépôt fait, retrait par carnet, grille des frais, tontine, mise de côté, « Mettre plus de côté », rangé à la maison, réservation sans avance, devis, reçu détaillé par jour, lieu de chaque jour, paiement d'un programme créé par Jean, photos en plus, événement sur plusieurs jours,
