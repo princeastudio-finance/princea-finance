@@ -65,7 +65,7 @@ raccourci iPhone), `progs` (programmes / dossiers clients), `compteurs` (codes d
 - **Prélèvements** : 500 F par photo (`parPhoto`) + prélèvement manuel (500 F proposé dès qu'il y a des photos).
   Enveloppe « Prélèvements » pour abonnements, internet, dettes… Enveloppe « frais de retrait » MoMo à part.
   Le prélèvement manuel est envoyé sur un **numéro MTN à part** ; Prince ou l'assistante **confirme** chaque envoi (nom, heure).
-- **Mise de côté** (10 %, puis 5 % dès le 01/01/2027) : argent de Prince, pris en premier sur chaque argent reçu. L'assistante
+- **Mise de côté** (10 %, maintenue : Prince a annulé le passage à 5 % du 01/01/2027) : argent de Prince, pris en premier sur chaque argent reçu. L'assistante
   (si Prince coche sa case) la voit, la lui remet et confirme ; la secrétaire et l'équipe technique ne la voient pas.
 - **Suivi** : tout est dans Mon espace › « Dépôts et envois » (Prince seulement).
 - **Frais MoMo** : inclus par le client / non inclus (le studio paie) / à ajouter au reste dû.
@@ -201,6 +201,14 @@ secrétaire ne voit rien) ; elle voit la carte, le % et les montants, et enregis
 Réglages `manVers` ('' = fiche de dépôt comme avant ; SIM ou compte à part `CPT_MAN`) et `manDes` (depuis quand) ; `manStats`,
 `manCard`, confirmation = transfert `manEnvoi` ; retiré de `carnetsDu` ; l'argent reste dans l'enveloppe prélèvements
 (abonnements, internet, dettes : « Payer avec cet argent »). Les deux cartes montrent « En attente depuis » et les confirmations.
+
+1.18.2 (préparée le 31/12/2026, **pas encore en ligne**) : journal relu quand Prince l'ouvre (`syncJournal` ; avant, il était lu une
+seule fois à l'ouverture de l'appli, donc les connexions suivantes ne se voyaient pas), appareil et version notés à la connexion,
+« Appli rouverte » noté aussi, « Vu la dernière fois » dans Équipe. Déclaration changée pendant la saisie : bandeau et « Prendre ce
+montant et continuer » (`declPb`, `declRepr`), rien n'est perdu. Messages affichés selon leur longueur. « Après la séance » :
+« Photos prévues au départ » si inconnues (gardées dans `etapes[].prevues`, `prevDe`, car l'équipe technique ne modifie pas
+`nbPhotos`), « x prévues + y en plus » affiché, champ manquant montré ; photos en plus proposées à la saisie (`ppForm`).
+Mise de côté maintenue à 10 %. Règles Firebase inchangées. Prince trouve qu'il y a **trop de détails** : simplifier la saisie.
 
 ## À faire / en attente
 - Audit complet : fait (1.15.0). Reste à faire plus tard : cacher aux techniciens les prix et montants des programmes
