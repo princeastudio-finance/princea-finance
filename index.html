@@ -54,6 +54,9 @@ h2{font:700 17px/1.3 'DM Sans',sans-serif;margin:0 0 8px}
 .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
 .kpi .v{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
 .cols{display:grid;gap:12px}
+#form.simple .plus,#form.simple~.calc{display:none!important}
+#form.simple:not([data-st=evenement]) .plusJ{display:none!important}
+#form:not(.simple) .autoS{display:none!important}
 @media(min-width:900px){.cols{grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);align-items:start}}
 .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px}
 .fld{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut);font-weight:500}
@@ -147,7 +150,7 @@ const ADMIN_EMAIL = "";
 
 const DEMO = !FIREBASE_CONFIG;
 const LOGO_B = "logo-blanc.png", LOGO_N = "logo-noir.png";
-const VERSION = "1.18.2";
+const VERSION = "1.18.3";
 
 /* ---------- outils ---------- */
 const $ = s => document.querySelector(s);
@@ -873,6 +876,7 @@ function vJour() {
     <div class="card kpi"><div class="note">Caisse théorique</div><div class="v">${F_(caisse)}</div></div>
     <div class="card kpi"><div class="note">Ils nous doivent</div><div class="v neg">${F_(deb.reduce((s, e) => s + e.reste, 0))}</div></div>
   </div>
+  ${caisse < 0 ? `<div class="warn"><b>Caisse à ${F_(caisse)} : plus de sorties que d'entrées en espèces sont notées.</b> ${ptPremier('Caisse') ? "L'argent qui était déjà en caisse au départ n'est pas encore dans l'appli : compte-le à la clôture de ce soir, il sera noté comme solde de départ." : 'Il manque sûrement une entrée en espèces, ou un transfert SIM → Caisse.'}</div>` : ''}
   ${microCard()}
   <div class="btns"><button class="btn p" data-a="new" data-t="entree">+ Entrée</button><button class="btn" data-a="new" data-t="depense">− Dépense</button><button class="btn" data-a="new" data-t="transfert">⇄ Transfert</button></div>
   <div class="cols">
@@ -894,12 +898,22 @@ function vSaisir() {
   const t = F.type;
   return `<h1 class="t">${F.editingId ? 'Modifier le brouillon' : 'Nouvelle opération'}</h1>
   ${F.editingId ? '' : `<div class="sub">${[['entree','+ Entrée'],['depense','− Dépense'],['transfert','⇄ Transfert interne']].map(([k, l]) => `<button class="btn sm ${t === k ? 'd' : 'g'}" data-a="ftype" data-t="${k}">${l}</button>`).join('')}</div>`}
-  <div class="cols"><form id="form" class="card stack" autocomplete="off" onsubmit="return false">
+  <div class="cols"><form id="form" class="card stack ${t === 'entree' && !plusOn() ? 'simple' : ''}" data-st="${esc(F.st)}" autocomplete="off" onsubmit="return false">
     ${t === 'entree' ? fEntree() : t === 'depense' ? fDepense() : fTransfert()}
     <div class="warn" id="ferr" hidden></div>
     <div class="btns"><button class="btn p" data-a="continuer">Continuer vers la vérification</button><button class="btn g" data-a="cancelForm">Abandonner</button></div>
   </form>
   <div class="calc" id="calc" aria-live="polite"></div></div>`;
+}
+// Saisie simple : l'essentiel d'abord, le reste sous « Plus de détails » (mêmes calculs ; choix gardé sur le téléphone).
+const plusOn = () => !!LS.get('pf_plus', false) || !!(F && (F._plus || ['simple', 'reprise', 'remise'].includes(F.st)));
+function plusSet(on) { const f = $('#form'); if (!f) return; f.classList.toggle('simple', !on); const b = $('#plusB'); if (b) b.textContent = on ? 'Moins de détails' : 'Plus de détails'; }
+function autoTxt() {
+  const c = calc(F), L = [], sa = !!F.sansAvance && ['prestation', 'evenement'].includes(F.st); if (sa) return 'Réservation sans avance : rien n\'est prélevé ni réparti.'; if (!num(F.recu)) return '';
+  if (c.frais) L.push('frais MoMo ' + F_(c.frais) + (F.fraisMode === 'inclus' ? ' (inclus)' : F.fraisMode === 'reste' ? ' (ajoutés au reste)' : ''));
+  L.push(num(F.photos) ? num(F.photos) + ' photo' + (num(F.photos) > 1 ? 's' : '') + ' à prélever' : 'aucune photo à prélever'); if (num(F.manuel)) L.push('prélèvement manuel ' + F_(F.manuel)); L.push('répartition ' + String(AFF[F.aff] || F.aff).toLowerCase());
+  const k = F.client ? Math.max(0, resteDe(F.client) + c.du - c.paye) : Math.max(0, c.du - c.paye);
+  return `<b>Rempli tout seul :</b> ${esc(L.join(' · '))}.<br>Reste à payer par le client : <b>${F_(k)}</b>`;
 }
 function fEntree() {
   const known = creances();
@@ -910,29 +924,29 @@ function fEntree() {
   if (!F.si) F.si = (F.items || []).map(it => ({...it}));
   if (F.sp_on === undefined && num(F.suppTotal)) Object.assign(F, {sp_on:true, sp_n:String(F.suppN || ''), sp_mode:F.suppMode || 'unit', sp_pu:String(F.suppPU || ''), sp_pn:String(F.suppPN || ''), sp_tot:String(F.suppTotal)});
   const spm = F.sp_mode || 'unit';
-  return `<div><span class="lab">Type d'entrée</span><div class="seg" role="radiogroup">${Object.entries(ST).map(([k, l]) => radio('st', k, l, F.st)).join('')}</div></div>
+  return `<div><span class="lab">Type d'entrée</span><div class="seg" role="radiogroup">${Object.entries(ST).map(([k, l]) => ['simple', 'reprise', 'remise'].includes(k) ? radio('st', k, l, F.st).replace('<label>', '<label class="plus">') : radio('st', k, l, F.st)).join('')}</div></div>
   ${F.auto ? `<div class="info">Dépôt MoMo reçu automatiquement${F.recu ? ' : ' + F_(F.recu) : ''} sur la ${esc(F.compte)}. Vérifie le client, choisis la prestation, puis valide.</div>` : ''}
-  <details data-show="prestation reste evenement simple" ${F.sms ? 'open' : ''}><summary class="note" style="cursor:pointer">Coller un SMS de dépôt MoMo (optionnel)</summary>
+  <details class="plus" data-show="prestation reste evenement simple" ${F.sms ? 'open' : ''}><summary class="note" style="cursor:pointer">Coller un SMS de dépôt MoMo (optionnel)</summary>
     <div class="stack" style="margin-top:8px"><textarea id="sms" placeholder="Colle ici le SMS MTN reçu">${esc(F.sms || '')}</textarea><button class="btn sm g" data-a="sms">Lire le SMS</button></div></details>
   <div data-show="reste" class="stack" style="gap:6px"><label class="fld">Code du reçu (le plus sûr) ou nom du client ci-dessous<input id="code" value="${esc(F.code || '')}" placeholder="ex. PA-2026-0012" autocapitalize="characters"></label><div id="codeInfo" class="note"></div></div>
   ${F.payeur || F.payeurTel ? `<div class="warn" style="background:var(--ambbg);color:var(--amb);border-color:transparent"><b>Payé par (SMS MoMo) :</b> ${esc(F.payeur || 'nom masqué')}${F.payeurTel ? ' · ' + esc(F.payeurTel) : ''}<br><span class="note">Gardé pour la trace, pas sur le reçu. Écris ci-dessous le nom et le numéro du client qui réserve.</span></div>` : ''}
   <div class="grid2"><label class="fld"><span id="lclient">Client</span><input id="client" list="dlc" value="${esc(F.client)}" required></label>
     ${phField('tel', 'Téléphone du client (sûr, sur le reçu)', F.tel)}</div>
-  <div class="grid2" data-show="prestation reste evenement">${phField('wa', 'WhatsApp du client (seulement si différent)', F.wa, 'WhatsApp : ')}<p class="note" style="align-self:end">Numéro étranger : tape « + » ou « 00 » puis l'indicatif. Sans « + », c'est un numéro du Bénin.</p></div>
+  <div class="grid2 plus" data-show="prestation reste evenement">${phField('wa', 'WhatsApp du client (seulement si différent)', F.wa, 'WhatsApp : ')}<p class="note" style="align-self:end">Numéro étranger : tape « + » ou « 00 » puis l'indicatif. Sans « + », c'est un numéro du Bénin.</p></div>
   <datalist id="dlc">${known.map(e => `<option value="${esc(e.nom)}">`).join('')}</datalist>
   ${(() => { const inList = S.prestations.some(p => p.nom === F.prestation); const sel = F.prestation && !inList ? '__autre' : F.prestation; const autre = sel === '__autre' ? (F.prestaAutre || (F.prestation !== '__autre' ? F.prestation : '')) : (F.prestaAutre || '');
     return `<div data-show="prestation reste evenement reprise" class="grid2"><label class="fld">Prestation${F.st === 'reste' ? ' (optionnel)' : ''}<select id="prestation"><option value="">Choisir…</option>${S.prestations.map(p => opt(p.nom, p.nom, sel)).join('')}<option value="__autre" ${sel === '__autre' ? 'selected' : ''}>Autre (écrire)…</option></select></label>
     <div id="autreW" class="stack" style="gap:6px" ${sel === '__autre' ? '' : 'hidden'}><label class="fld">Écris la prestation<input id="prestaAutre" value="${esc(autre)}"></label>${admin() ? `<label style="display:flex;gap:8px;align-items:center;font-size:13px;color:var(--mut)"><input type="checkbox" id="addListe" style="width:18px;height:18px;accent-color:#b0102a" ${F.addListe ? 'checked' : ''}> L'ajouter à ma liste</label>` : ''}</div></div>`; })()}
   <div class="grid2" data-show="prestation evenement"><label class="fld">Date du rendez-vous (pour le reçu)<input id="rdvDate" type="date" value="${esc(F.rdvDate || '')}"></label>
-    <label class="fld">Heure du rendez-vous<input id="rdvHeure" type="time" value="${esc(F.rdvHeure || '')}"></label></div>
-  <div data-show="prestation evenement" class="stack" style="gap:8px">${(() => { const p1 = F.jx.length ? 'Jour 1 · ' : '';
+    <label class="fld plus">Heure du rendez-vous<input id="rdvHeure" type="time" value="${esc(F.rdvHeure || '')}"></label></div>
+  <div data-show="prestation evenement" class="stack ${F.jx.length ? '' : 'plusJ'}" style="gap:8px">${(() => { const p1 = F.jx.length ? 'Jour 1 · ' : '';
       const b = `<div class="grid2"><label class="fld">${p1}heure de fin (optionnel)<input id="rdvFin" type="time" value="${esc(F.rdvFin || '')}"></label><label class="fld">${p1}type d'événement (optionnel)<input id="rdvNote" value="${esc(F.rdvNote || '')}" placeholder="ex. dot, mairie, soirée"></label></div><label class="fld">${p1}lieu (optionnel)<input id="rdvLieu" value="${esc(F.rdvLieu || '')}" placeholder="ex. au studio, chez le client à Fidjrossè, salle…"></label>${lignesJourForm({ph:F.rdvPh, phD:F.rdvPhD, vid:F.rdvVid, vidD:F.rdvVidD, x:F.rdvX}, k => ({ph:'rdvPh', phD:'rdvPhD', vid:'rdvVid', vidD:'rdvVidD'})[k] || 'rdx_' + k, 'r', 'sjl')}`;
       return F.jx.length ? `<div class="stack" style="gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px">${b}</div>` : `<div data-show="evenement" class="stack" style="gap:8px">${b}</div>`; })()}
     ${F.jx.map((j, i) => `<div class="stack" style="gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px"><div class="grid2"><label class="fld">Jour ${i + 2} · date<input id="sjx_date_${i}" type="date" value="${esc(j.date || '')}"></label><div class="grid2"><label class="fld">De<input id="sjx_debut_${i}" type="time" value="${esc(j.debut || '')}"></label><label class="fld">À<input id="sjx_fin_${i}" type="time" value="${esc(j.fin || '')}"></label></div></div><label class="fld">Type d'événement ce jour-là (optionnel)<input id="sjx_note_${i}" value="${esc(j.note || '')}" placeholder="ex. mairie et église, soirée"></label><label class="fld">Lieu ce jour-là (optionnel)<input id="sjx_lieu_${i}" value="${esc(j.lieu || '')}" placeholder="ex. chez le client, hôtel, église…"></label>${lignesJourForm(j, k => `sjx_${k}_${i}`, i, 'sjl')}<div class="btns"><button class="btn sm g" data-a="sjDel" data-i="${i}">Retirer ce jour</button></div></div>`).join('')}
     <div class="btns"><button class="btn sm g" data-a="sjAdd">+ Ajouter un autre jour</button></div>${F.jx.length ? `<p class="note">${F.jx.length + 1} jours : le programme de l'équipe et le reçu les montreront tous.</p>` : ''}</div>
   <div data-show="prestation evenement" class="stack" style="gap:8px;border:1px dashed var(--edge);border-radius:12px;padding:10px"><span class="lab" style="margin:0">Prévu pour le client (programme et reçu)</span>
-    ${F.jx.length ? `<div id="pvTot" class="note"></div>` : `<div id="pvTot" class="note" data-show="evenement"></div><div class="grid2" id="pvG" data-show="prestation"><label class="fld"><span id="lpvph">Photos prévues</span><input id="pv_ph" inputmode="numeric" value="${esc(F.pv_ph || '')}"></label><label class="fld">Vidéos prévues<input id="pv_vid" inputmode="numeric" value="${esc(F.pv_vid || '')}"></label></div>`}
-    <details ${F.si.length ? 'open' : ''}><summary class="lab" style="cursor:pointer">Ce qui est compris (optionnel : album, drone, teaser…)</summary><div class="stack" style="margin-top:8px;gap:8px">
+    ${F.jx.length ? `<div id="pvTot" class="note"></div>` : `<div id="pvTot" class="note" data-show="evenement"></div><div class="grid2" id="pvG" data-show="prestation"><label class="fld"><span id="lpvph">Photos prévues</span><input id="pv_ph" inputmode="numeric" value="${esc(F.pv_ph || '')}"></label><label class="fld plus">Vidéos prévues<input id="pv_vid" inputmode="numeric" value="${esc(F.pv_vid || '')}"></label></div>`}
+    <details class="${F.si.length ? '' : 'plusJ'}" ${F.si.length ? 'open' : ''}><summary class="lab" style="cursor:pointer">Ce qui est compris (optionnel : album, drone, teaser…)</summary><div class="stack" style="margin-top:8px;gap:8px">
       ${F.si.map((it, i) => `<div class="stack" style="gap:8px;border:1px solid var(--line);border-radius:12px;padding:10px"><div class="grid2"><label class="fld">Élément<input id="si_t_${i}" value="${esc(it.t || '')}" placeholder="ex. Album photo 30 pages"></label><label class="fld">Prix (F, optionnel)<input id="si_p_${i}" inputmode="numeric" value="${esc(it.p || '')}"></label></div><label class="fld">Précision (optionnel)<input id="si_s_${i}" value="${esc(it.s || '')}" placeholder="ex. livré 3 semaines après"></label><div class="btns"><button class="btn sm g" data-a="siDel" data-i="${i}">Retirer</button></div></div>`).join('')}
       <div class="btns"><button class="btn sm g" data-a="siAdd">+ Ajouter un élément</button></div></div></details></div>
   <div class="grid2">
@@ -945,13 +959,13 @@ function fEntree() {
     <label class="fld">Par Mobile Money<input id="espM" inputmode="numeric" value="${esc(F.espM || '')}" placeholder="ex. 5000"></label></div>
   <div class="grid2" data-av data-show="prestation reste evenement simple">
     <label class="fld"><span id="lcompte">Reçu sur</span><select id="compte">${['SIM Prince','SIM Assistante','Caisse'].map(c => opt(c, c === 'Caisse' ? 'Caisse (espèces)' : c, F.compte)).join('')}</select></label>
-    <label class="fld" data-momo>Frais de retrait MoMo<input id="frais" inputmode="numeric" value="${esc(F.frais)}"></label></div>
-  <p class="note" id="fraisNote" data-momo data-av data-show="prestation reste evenement simple" style="margin:0"></p>
-  <div data-momo data-av data-show="prestation reste evenement simple"><span class="lab">Frais de retrait : l'appli propose, tu confirmes</span><div class="seg">${radio('fraisMode', 'inclus', 'Inclus par le client', F.fraisMode)}${radio('fraisMode', 'absorbe', 'Non inclus · le studio paie', F.fraisMode)}${radio('fraisMode', 'reste', 'Non inclus · ajouter au reste dû', F.fraisMode)}</div></div>
-  <div class="grid2" data-show="prestation reste evenement simple">
+    <label class="fld plus" data-momo>Frais de retrait MoMo<input id="frais" inputmode="numeric" value="${esc(F.frais)}"></label></div>
+  <p class="note plus" id="fraisNote" data-momo data-av data-show="prestation reste evenement simple" style="margin:0"></p>
+  <div class="plus" data-momo data-av data-show="prestation reste evenement simple"><span class="lab">Frais de retrait : l'appli propose, tu confirmes</span><div class="seg">${radio('fraisMode', 'inclus', 'Inclus par le client', F.fraisMode)}${radio('fraisMode', 'absorbe', 'Non inclus · le studio paie', F.fraisMode)}${radio('fraisMode', 'reste', 'Non inclus · ajouter au reste dû', F.fraisMode)}</div></div>
+  <div class="grid2 plus" data-show="prestation reste evenement simple">
     <label class="fld" data-show="prestation reste evenement" data-av><span id="lphotos">Nombre de photos</span><input id="photos" inputmode="numeric" value="${esc(F.photos)}"></label>
     <label class="fld" data-av>Prélèvement manuel<input id="manuel" inputmode="numeric" value="${esc(F.manuel)}"></label></div>
-  <div id="phInfo" data-show="reste" class="note"></div><div id="phInfo2" data-show="prestation evenement" data-av class="note"></div>
+  <div id="phInfo" data-show="reste" class="note plus"></div><div id="phInfo2" data-show="prestation evenement" data-av class="note plus"></div>
   <div id="dupW"></div>
   <div id="spBox" data-show="reste prestation evenement" class="stack" style="gap:8px;border:1px dashed var(--edge);border-radius:12px;padding:10px">
     <label style="display:flex;gap:8px;align-items:center;font-size:15px"><input type="checkbox" id="sp_on" ${F.sp_on ? 'checked' : ''} style="width:20px;height:20px;accent-color:#b0102a"> Il y a des photos supplémentaires</label>
@@ -961,8 +975,10 @@ function fEntree() {
       <div class="grid2" id="spU" ${spm === 'unit' ? '' : 'hidden'}><label class="fld">Prix par photo (F)<input id="sp_pu" inputmode="numeric" value="${esc(F.sp_pu || '')}"></label><label class="fld">Prix normal, si réduction (optionnel)<input id="sp_pn" inputmode="numeric" value="${esc(F.sp_pn || '')}"></label></div>
       <label class="fld" id="spG" ${spm === 'global' ? '' : 'hidden'}>Prix global pour ces photos (F)<input id="sp_tot" inputmode="numeric" value="${esc(F.sp_tot || '')}"></label>
       <div id="spInfo" class="note"></div></div></div>
-  <div data-av data-show="prestation reste evenement simple"><span class="lab">Type de répartition</span><div class="seg">${Object.entries(AFF).map(([k, l]) => radio('aff', k, k === 'auto' ? `Automatique ${P().pct.studio}/${P().pct.dettes}/${P().pct.materiel}/${P().pct.personnel}` : 'Tout en ' + l, F.aff)).join('')}</div></div>
-  <label class="fld">Note (optionnel)<input id="note" value="${esc(F.note)}"></label>`;
+  <div class="plus" data-av data-show="prestation reste evenement simple"><span class="lab">Type de répartition</span><div class="seg">${Object.entries(AFF).map(([k, l]) => radio('aff', k, k === 'auto' ? `Automatique ${P().pct.studio}/${P().pct.dettes}/${P().pct.materiel}/${P().pct.personnel}` : 'Tout en ' + l, F.aff)).join('')}</div></div>
+  <label class="fld plus">Note (optionnel)<input id="note" value="${esc(F.note)}"></label>
+  <div class="info autoS" id="autoS" hidden></div>
+  <div class="btns"><button class="btn sm g" id="plusB" data-a="plusT">${plusOn() ? 'Moins de détails' : 'Plus de détails'}</button></div>`;
 }
 function fDepense() {
   return `${F.auto ? `<div class="info">Mouvement MoMo reçu par SMS. Écris le motif : à quoi a servi cet argent (obligatoire). Vérifie la réserve, puis valide.</div>` : ''}${F.perso ? `<div class="info">Dépense perso de Prince : visible par toi seul. Elle sort de ta SIM et de la réserve Personnel.</div>` : ''}<div class="grid2"><label class="fld">Motif<input id="motif" value="${esc(F.motif)}" placeholder="ex. Électricité, facture, transport…"></label>
@@ -1119,6 +1135,7 @@ function refreshForm() {
     }
   }
   setReports(F);
+  if (F.type === 'entree') { f.dataset.st = F.st; plusSet(plusOn()); const as = $('#autoS'), h = autoTxt(); if (as) { setH(as, h); as.hidden = !h; } }
   $('#calc').innerHTML = calcHTML(F);
 }
 function calcHTML(o) {
@@ -1211,7 +1228,7 @@ function vVerif() {
     <label style="display:flex;gap:10px;align-items:flex-start;font-size:15px"><input type="checkbox" id="chk" style="width:22px;height:22px;margin:2px 0 0;accent-color:#b0102a;flex:none"> J'ai vérifié le montant${o.type === 'entree' && o.st !== 'reprise' ? ', le nombre de photos et la répartition' : ''}.</label>
     <div class="btns"><button class="btn p" data-a="valider">Valider l'entrée</button><button class="btn g" data-a="brouillon">Garder en brouillon</button><button class="btn g" data-a="modifier">Modifier</button></div>
     <p class="note">Une fois validée, l'opération est verrouillée et compte dans les réserves. Seul Prince peut l'annuler.</p></div>
-  <div class="calc">${calcHTML(o)}</div></div>`;
+  ${o.type === 'entree' && !plusOn() ? `<details class="calc"><summary style="font-weight:600;cursor:pointer">Voir le calcul complet</summary>${calcHTML(o)}</details>` : `<div class="calc">${calcHTML(o)}</div>`}</div>`;
 }
 let SAVING = false;
 async function saveOp(statut, direct) {
@@ -1673,8 +1690,8 @@ function eDepots() {
 }
 function vEspace() {
   if (!admin()) return vJour();
-  const subs = [['reserves','Réserves et comptes'],['ops','Opérations'],['journal',"Journal d'activité"],['perso','Mes dépenses perso'],['simA',"SIM de l'assistante"],['momo','MoMo abandonnés'],['depots','Dépôts et envois'],['equipe','Équipe et accès'],['travaux','Stats travaux'],['reglages','Réglages']];
-  const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, perso:ePerso, simA:eSimA, depots:eDepots, equipe:eEquipe, travaux:eTravaux, reglages:eReglages}[S.sub] || eReserves;
+  const subs = [['reserves','Réserves et comptes'],['ops','Opérations'],['journal',"Journal d'activité"],['perso','Mes dépenses perso'],['simA',"SIM de l'assistante"],['momo','MoMo abandonnés'],['depots','Dépôts et envois'],['equipe','Équipe et accès'],['travaux','Stats travaux'],['suivi','Suivi des modifications'],['reglages','Réglages']];
+  const body = {reserves:eReserves, ops:eOps, journal:eJournal, momo:eMomo, perso:ePerso, simA:eSimA, depots:eDepots, equipe:eEquipe, travaux:eTravaux, suivi:eSuivi, reglages:eReglages}[S.sub] || eReserves;
   return `<h1 class="t">Mon espace</h1><div class="sub">${subs.map(([k, l]) => `<button class="btn sm ${S.sub === k ? 'd' : 'g'}" data-a="sub" data-v="${k}">${l}</button>`).join('')}</div>${body()}`;
 }
 function coteStats() {
@@ -1755,6 +1772,33 @@ function eJournal() {
   const L = [...S.journal].sort((a, b) => a.quand < b.quand ? 1 : -1).slice(0, 400);
   const bad = a => /refus|faux|automatique|Annul/i.test(a);
   return `<div class="card">${L.map(e => `<div class="row"><div style="flex:1"><div><b>${esc(e.qui || e.email)}</b> · <span class="${bad(e.action) ? 'neg' : ''}">${esc(e.action)}</span></div>${e.detail ? `<div class="s">${esc(e.detail)}</div>` : ''}</div><div class="s" style="text-align:right">${dL(e.quand)}<br>${tL(e.quand)}</div></div>`).join('') || '<p class="note">Journal vide.</p>'}<p class="note">Rien ne s'efface du journal, sauf avec « Repartir de zéro » (la sauvegarde Excel le garde).</p></div>`;
+}
+/* ---------- Suivi des modifications (Prince) ---------- */
+// Mises à jour de l'appli (à compléter à chaque version) et changements de réglages, gardés dans params/general.histo (pas effacés par la remise à zéro).
+const MAJ = [
+  ['1.18.3', '01/2027', ['Saisie plus simple, le reste sous « Plus de détails »', 'Ce suivi des modifications']],
+  ['1.18.2', '31/12/2026', ['Journal toujours à jour, « Vu la dernière fois »', 'Saisie jamais perdue si une déclaration change', 'Photos prévues et photos en plus côté équipe technique', 'Mise de côté maintenue à 10 %']],
+  ['1.18.1', '29/12/2026', ['Mon espace › Dépôts et envois', 'Mise de côté visible par l\'assistante si tu coches sa case', 'Prélèvement manuel envoyé sur un numéro MTN, avec confirmation']],
+  ['1.18.0', '29/12/2026', ['Paiement en espèces + MoMo', 'Déclarations à corriger ou retirer', 'Prix des photos en plus sur le reçu', 'Remise à zéro vue par tous les téléphones']],
+  ['1.17.0', '27/12/2026', ['Carnets et fiche de dépôt microfinance', 'Grille MTN des frais', 'Tontine du jeudi']],
+  ['1.16', '27/12/2026', ['Mise de côté de 10 % sur chaque argent reçu']],
+  ['1.15', '21 et 22/12/2026', ['Vérification complète de l\'appli', 'Événements sur plusieurs jours', 'Devis, reçu détaillé']]
+];
+async function suivi(txt) {
+  if (!admin() || !txt) return; const h = [...(S.params.histo || []), {q:nowISO(), t:txt, par:S.me.nom}].slice(-150); S.params.histo = h;
+  try { await DB.update('params', 'general', {histo:h}); } catch (e) { console.warn(e); }
+}
+function eSuivi() {
+  const H = [...(S.params.histo || [])].reverse();
+  return `<div class="cols"><div class="card"><h2>Ce que tu as modifié</h2>${H.length ? H.map(x => `<div class="row"><div style="flex:1;min-width:0">${esc(x.t)}<div class="s">par ${esc(x.par || '')}</div></div><div class="s" style="text-align:right">${dL(x.q)}<br>${tL(x.q)}</div></div>`).join('') : '<p class="note">Rien encore : réglages, accès, codes et prestations modifiés seront notés ici avec la date et l\'heure.</p>'}<p class="note">Gardé même après une remise à zéro.</p></div>
+  <div class="card"><h2>Mises à jour de l'appli</h2>${MAJ.map(([v, d, L]) => `<div class="row"><div style="flex:1"><div style="font-weight:600">Version ${v}${v === VERSION ? ' <span class="tag b">sur ce téléphone</span>' : ''}</div>${L.map(x => `<div class="s">• ${esc(x)}</div>`).join('')}</div><div class="s" style="text-align:right">${d}</div></div>`).join('')}</div></div>`;
+}
+const RLAB = {parPhoto:'Prélèvement par photo', manuelDefaut:'Prélèvement manuel proposé', arrondi:'Arrondi', telAssistante:'Numéro MoMo de l\'assistante', cote:'Mise de côté (%)', cote2:'Mise de côté plus tard (%)', cote2Des:'Date de changement de la mise de côté', fondsCaisse:'Fonds de caisse', tontine:'Tontine', tontineFrais:'Frais de la tontine', tontineJour:'Jour de la tontine', manVers:'Prélèvement manuel : où va l\'argent'};
+function diffRegl(a, b) {
+  const f = v => v === '' || v == null ? 'vide' : String(v), L = [];
+  for (const k of RES) if (num((a.pct || {})[k]) !== num(b.pct[k])) L.push(`${BK[k]} : ${num((a.pct || {})[k])} % → ${b.pct[k]} %`);
+  for (const k in RLAB) if (k in b && f(a[k]) !== f(b[k])) L.push(`${RLAB[k]} : ${f(a[k])} → ${k === 'manVers' && !b[k] ? 'fiche de dépôt' : f(b[k])}`);
+  return L.join(' · ');
 }
 function eEquipe() {
   return `<div class="cols"><div class="card">${S.users.map(u => `<div class="row"><div style="flex:1"><div style="font-weight:600">${esc(u.nom)} ${u.actif ? '' : '<span class="tag a">Coupé</span>'}</div>${(e => `<div class="s">${e ? `Vu la dernière fois : <b>${dL(e.quand)} à ${tL(e.quand)}</b> · ${esc(e.action)}` : 'Aucune activité récente'}</div>`)([...S.journal].filter(e => (e.email || '').toLowerCase() === (u.email || '').toLowerCase()).sort((a, b) => a.quand < b.quand ? 1 : -1)[0])}<div class="s">${esc(u.email)} · ${u.role === 'admin' ? 'Responsable : voit tout' : u.role === 'prog' ? 'Programmes seulement : aucune information d\'argent' : u.role === 'depot' ? 'Dépôts seulement : voit la fiche du jour et « Dépôt fait »' : 'Saisie + Programmes : ne voit ni réserves ni journal'}</div>
@@ -1858,7 +1902,7 @@ function buildBackup() {
   return xlsxBlob([{name:'Résumé', rows:resume, w:[34, 18]}, {name:'Opérations', rows:ops, w:[16, 22, 26, 18, 12, 13, 22, 11, 8, 12, 12, 11, 11, 11, 11, 11, 16, 16, 15, 30]}, {name:'Programmes', rows:pr, w:[11, 7, 24, 16, 18, 14, 22, 10, 12, 11, 11, 16, 16, 11, 13]}, {name:'Créances', rows:cre, w:[26, 18, 20, 12, 13, 12, 12]}, {name:'Journées', rows:jo, w:[17, 17, 20, 15, 15, 11, 30]}, {name:'Journal', rows:jl, w:[17, 22, 24, 60]}, {name:'SMS MoMo', rows:mm, w:[17, 11, 80, 12]}]);
 }
 /* ---------- Programmes ---------- */
-const ROLE = {admin:'Responsable', saisie:'Saisie + Programmes', prog:'Programmes'};
+const ROLE = {admin:'Responsable', saisie:'Saisie + Programmes', prog:'Programmes', depot:'Dépôts microfinance'};
 const PVIEWS = ['programmes', 'prog', 'progForm', 'pdf'];
 const staff = () => !!S.me && (S.me.role === 'admin' || S.me.role === 'saisie');
 const uFlag = (u, k) => u.role === 'admin' || (u[k] ?? (u.role === 'saisie'));
@@ -2041,6 +2085,7 @@ async function userChange(t) {
   await DB.update('users', u.id, p); Object.assign(u, p);
   if (p.role) await syncEquipe();
   await log('Accès modifié', `${u.nom} · ${p.role ? ROLE[p.role] : ({peutValider:'valider ou renvoyer', peutLivrer:'marquer livré', peutCreer:'créer des programmes', voitCote:'voir la mise de côté'}[t.dataset.flag] || t.dataset.flag) + ' : ' + (t.checked ? 'oui' : 'non')}`);
+  await suivi(`Accès de ${u.nom} : ${p.role ? ROLE[p.role] : ({peutValider:'valider ou renvoyer', peutLivrer:'marquer livré', peutCreer:'créer des programmes', voitCote:'voir la mise de côté'}[t.dataset.flag] || t.dataset.flag) + ' : ' + (t.checked ? 'oui' : 'non')}`);
   toast('Accès mis à jour'); render();
 }
 // Jours d'une saisie (prestation / événement) : le jour 1 = rdvDate / rdvHeure, les autres dans F.jx.
@@ -2215,7 +2260,7 @@ function vProg() {
     ${livBox}${staff() && photosSupp(p) && !p.suppFacture ? `<div class="card"><p><b>+${photosSupp(p)} photos supplémentaires</b> (${num(p.photosSel)} sélectionnées, ${prevDe(p)} prévues). Enregistre le paiement : le reçu reprendra tout le programme.</p><div class="btns"><button class="btn sm d" data-a="ppSupp" data-id="${esc(p.id)}">Saisir le paiement des photos en plus</button><button class="btn sm g" data-a="psupp" data-id="${esc(p.id)}">Déjà facturé ✓</button></div></div>` : ''}
     ${A_.length && !p.annule ? `<div class="card stack"><h2>Que s'est-il passé ?</h2><div class="btns">${A_.join('')}</div>${next ? `<div class="note">Étape suivante : ${next}</div>` : ''}</div>` : ''}
     ${repBox}
-    ${p.annule ? '' : livCard(p)}${qqCard(p)}${reclCard(p)}${finCard(p)}
+    ${(h => staff() ? h : `<details class="stack" ${UI.progPlus ? 'open' : ''}><summary class="card" data-a="progPlus" style="cursor:pointer;font-weight:600">Plus de détails : livrables, retouche, réclamations</summary><div class="stack" style="margin-top:12px">${h}</div></details>`)(`${p.annule ? '' : livCard(p)}${qqCard(p)}${reclCard(p)}${finCard(p)}`)}
     <p class="note">${staff() ? 'Les montants ne sont visibles que par Prince et l\'assistante.' : 'Aucun montant n\'apparaît sur cette page.'}</p>
   </div>
   <div class="card"><h2>Étapes</h2><div class="tl">${et}${done ? '' : `<div class="st"><span class="dot g"></span><div class="note" style="margin-top:2px">${esc(next || '')}</div></div>`}</div></div></div>`;
@@ -3084,6 +3129,8 @@ const A = {
     const o = {id:uid(), type:'cotePlus', refId:e.id, client:e.client || '', montant:m, pc, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || e.journeeId || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO(), note:`Mise de côté portée à ${pc} % sur l'entrée de ${e.client || ''}`};
     o.c = calc(o); await DB.add('ops', o); S.ops.push(o); UI.coteP = null; await log('Prélèvement automatique ajusté', `${e.client || ''} · ${fmt(m)} F`);
     toast(m > 0 ? `${fmt(m)} F mis de côté en plus (total ${fmt(cible)} F)` : `${fmt(-m)} F rendus aux réserves (total ${fmt(cible)} F)`); render(); },
+  plusT: () => { readForm(); const on = $('#form').classList.contains('simple'); LS.set('pf_plus', on); F._plus = false; plusSet(on); },
+  progPlus: () => { UI.progPlus = !UI.progPlus; render(); },
   coteRanger: t => { const r = coteStats().reste, v = t.dataset.v, fr = v === 'esp' ? 0 : fraisRetrait(r);
     // Retrait : seulement le frais de retrait. Envoi sur le MoMo de Prince : on envoie aussi son frais de retrait, plus les frais d'envoi (à ajouter).
     const x = v === 'esp' ? {compte:'Caisse'} : {compte:v === 'ret' ? 'SIM Prince' : 'SIM Assistante', fraisMomo:String(fr), coteBase:String(r), coteVia:v === 'ret' ? 'Retrait MoMo' : 'Envoi sur le MoMo de Prince (ajoute les frais d\'envoi dans Frais MoMo)'};
@@ -3091,7 +3138,7 @@ const A = {
   new: t => { F = newForm(t.dataset.t, t.dataset.st ? {st:t.dataset.st} : {}); S.view = 'saisir'; render(); scrollTo(0, 0); },
   ftype: t => { F = newForm(t.dataset.t); render(); },
   cancelForm: () => { F = null; S.view = 'jour'; render(); },
-  continuer: () => { readForm(); const e = checkForm(); const el = $('#ferr'); if (e) { el.textContent = e; el.hidden = false; el.scrollIntoView({block:'center'}); return; } F.step = 'verif'; render(); scrollTo(0, 0); },
+  continuer: () => { readForm(); const e = checkForm(); const el = $('#ferr'); if (e) { if (F.type === 'entree' && !plusOn() && /prélèv|jour \d|rappel|frais/i.test(e)) { F._plus = true; plusSet(true); } el.textContent = e; el.hidden = false; el.scrollIntoView({block:'center'}); return; } F.step = 'verif'; render(); scrollTo(0, 0); },
   modifier: () => { F.step = 'form'; render(); },
   valider: () => saveOp('validee'),
   brouillon: () => saveOp('brouillon'),
@@ -3125,14 +3172,14 @@ const A = {
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(r.blob); a.download = r.name; document.body.appendChild(a); a.click(); a.remove(); toast('Fiche téléchargée'); } },
   saveGrille: async () => { if (!admin()) return; const g = DEF_GRILLE.map((x, i) => ({max:num(($('#pg_m' + i) || {}).value) || x.max, f:num(($('#pg_f' + i) || {}).value), a:num(($('#pg_a' + i) || {}).value)}));
     if (g.some(x => x.a < x.f)) { toast('Le montant gardé ne peut pas être plus petit que le vrai frais.'); return; }
-    const all = {...S.params, grille:g}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Grille des frais MoMo modifiée', ''); toast('Grille enregistrée'); render(); },
+    const all = {...S.params, grille:g}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Grille des frais MoMo modifiée', ''); await suivi('Grille des frais MoMo modifiée'); toast('Grille enregistrée'); render(); },
   ptCat: t => { UI.cl = UI.cl || {}; const k = t.dataset.acc; UI.cl[k] = UI.cl[k] === t.dataset.v ? '' : t.dataset.v; refreshCloture(); },
   bilan: t => { UI.bilan = t.dataset.id; S.view = 'bilan'; render(); scrollTo(0, 0); },
   copy: async () => { const j = S.journees.find(x => x.id === UI.bilan); try { await navigator.clipboard.writeText(bilanText(j)); toast('Texte copié'); } catch { toast('Copie impossible ici : sélectionne le texte à la main.'); } },
   imputer: async () => { const r = sumRep(valid()); const aff = $('#impAff').value; const o = {id:uid(), type:'imputation', montant:r.ecart, aff, statut:'validee', date:nowISO(), creeA:nowISO(), journeeId:(curJ() || {}).id || '', par:S.me.email, parNom:S.me.nom, validePar:S.me.nom, valideA:nowISO(), note:'Imputation des écarts de caisse'}; o.c = calc(o); await DB.add('ops', o); S.ops.push(o); await log('Écart imputé', `${fmt(r.ecart)} F sur ${BK[aff]}`); toast('Écart imputé'); render(); },
-  setCode: async t => { const id = t.dataset.id, c = ($('#nc_' + CSS.escape(id)) || {}).value || ''; if (!/^\d{6}$/.test(c)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } const u = S.users.find(x => x.id === id); const h = await codeHash(u.email, c); await DB.update('users', id, {codeHash:h}); u.codeHash = h; if (u.email === S.me.email) S.me.codeHash = h; await log('Code changé', u.nom); toast('Code changé'); render(); },
-  toggleU: async t => { const u = S.users.find(x => x.id === t.dataset.id); await DB.update('users', u.id, {actif:!u.actif}); u.actif = !u.actif; await syncEquipe(); await log(u.actif ? 'Accès rétabli' : 'Accès coupé', u.nom); render(); },
-  addU: async () => { const email = $('#nu_email').value.trim().toLowerCase(), nom = $('#nu_nom').value.trim(), role = $('#nu_role').value, code = $('#nu_code').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Adresse Gmail invalide.'); return; } if (!nom) { toast('Indique un nom.'); return; } if (!/^\d{6}$/.test(code)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } if (S.users.some(u => u.email === email)) { toast('Cette adresse est déjà dans l\'équipe.'); return; } const u = {email, nom, role, actif:true, peutValider:$('#nu_peutValider').checked, peutLivrer:$('#nu_peutLivrer').checked, peutCreer:$('#nu_peutCreer').checked, codeHash:await codeHash(email, code)}; await DB.set('users', email, u); S.users.push({...u, id:email}); await syncEquipe(); await log('Personne ajoutée', `${nom} · ${email} · ${ROLE[role]}`); toast('Personne ajoutée'); render(); },
+  setCode: async t => { const id = t.dataset.id, c = ($('#nc_' + CSS.escape(id)) || {}).value || ''; if (!/^\d{6}$/.test(c)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } const u = S.users.find(x => x.id === id); const h = await codeHash(u.email, c); await DB.update('users', id, {codeHash:h}); u.codeHash = h; if (u.email === S.me.email) S.me.codeHash = h; await log('Code changé', u.nom); await suivi('Code changé : ' + u.nom); toast('Code changé'); render(); },
+  toggleU: async t => { const u = S.users.find(x => x.id === t.dataset.id); await DB.update('users', u.id, {actif:!u.actif}); u.actif = !u.actif; await syncEquipe(); await log(u.actif ? 'Accès rétabli' : 'Accès coupé', u.nom); await suivi((u.actif ? 'Accès rétabli : ' : 'Accès coupé : ') + u.nom); render(); },
+  addU: async () => { const email = $('#nu_email').value.trim().toLowerCase(), nom = $('#nu_nom').value.trim(), role = $('#nu_role').value, code = $('#nu_code').value.trim(); if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { toast('Adresse Gmail invalide.'); return; } if (!nom) { toast('Indique un nom.'); return; } if (!/^\d{6}$/.test(code)) { toast('Le code doit avoir exactement 6 chiffres.'); return; } if (S.users.some(u => u.email === email)) { toast('Cette adresse est déjà dans l\'équipe.'); return; } const u = {email, nom, role, actif:true, peutValider:$('#nu_peutValider').checked, peutLivrer:$('#nu_peutLivrer').checked, peutCreer:$('#nu_peutCreer').checked, codeHash:await codeHash(email, code)}; await DB.set('users', email, u); S.users.push({...u, id:email}); await syncEquipe(); await log('Personne ajoutée', `${nom} · ${email} · ${ROLE[role]}`); await suivi(`Personne ajoutée : ${nom} (${ROLE[role]})`); toast('Personne ajoutée'); render(); },
   xlsSave: async () => { try { const b = buildBackup(); const name = `Sauvegarde PrinceA Studio ${today()}.xlsx`; const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click(); a.remove(); UI.rsSaved = true; UI.lastXls = b; await log('Sauvegarde Excel', name); toast('Sauvegarde téléchargée'); render(); } catch (e) { console.error(e); toast("La sauvegarde n'a pas pu être créée."); } },
   resetOpen: () => { UI.rs = true; render(); },
   resetNo: () => { UI.rs = false; render(); },
@@ -3145,14 +3192,14 @@ const A = {
       for (const c of ['ops', 'progs', 'journees', 'inbox', 'journal', 'compteurs', 'depots']) { const ids = (await DB.all(c)).map(x => x.id); n += ids.length; await DB.delAll(c, ids); }
       const resetAt = nowISO(); await DB.set('params', 'general', {...S.params, resetAt, resetPar:S.me.nom}); S.params.resetAt = resetAt; LS.set('pf_resetAt', resetAt); await syncEquipe();
       await cacheClear().catch(() => {}); S.ops = []; S.progs = []; S.journees = []; S.inboxAll = []; S.inbox = []; S.journal = []; S.depots = []; SYNC.last = {};
-      await log('Remise à zéro', `${n} éléments effacés par ${S.me.nom}`); UI.rs = false; UI.rsSaved = false; S.view = 'jour'; toast('Tout est effacé. Tu repars de zéro.'); render(); scrollTo(0, 0);
+      await log('Remise à zéro', `${n} éléments effacés par ${S.me.nom}`); await suivi(`Remise à zéro : ${n} éléments effacés`); UI.rs = false; UI.rsSaved = false; S.view = 'jour'; toast('Tout est effacé. Tu repars de zéro.'); render(); scrollTo(0, 0);
     } catch (e) { console.error(e); toast(String(e.code || e.message || e).includes('permission') ? "Firebase refuse l'effacement : publie d'abord les nouvelles règles (version 1.14.6)." : "L'effacement s'est arrêté. Réessaie."); } },
   saveParams: async () => { const pct = {}; for (const k of RES) pct[k] = num($('#pp_' + k).value); const s = RES.reduce((a, k) => a + pct[k], 0); if (s !== 100) { toast(`Les pourcentages font ${s} % : il faut 100 %.`); return; } const p = {pct, parPhoto:num($('#pp_parPhoto').value), manuelDefaut:num($('#pp_manuelDefaut').value), arrondi:num($('#pp_arrondi').value) || 500, tauxFrais:num($('#pp_tauxFrais').value), telAssistante:($('#pp_telAssistante').value || '').trim(), seuil:P().seuil, cote:Math.min(50, num($('#pp_cote').value)), cote2:Math.min(50, num($('#pp_cote2').value)), cote2Des:$('#pp_cote2Des').value || '', fondsCaisse:num(($('#pp_fondsCaisse') || {}).value), tontine:num(($('#pp_tontine') || {}).value), tontineFrais:num(($('#pp_tontineFrais') || {}).value), tontineJour:num(($('#pp_tontineJour') || {}).value) || 4};
     { const nv = ($('#pp_manVers') || {}).value || ''; if (nv !== manVers()) { const m = manVers() ? manStats().reste : 0; if (m > 0) { toast(`Il reste ${fmt(m)} F de prélèvement manuel à envoyer : confirme-le avant de changer.`); return; } p.manVers = nv; p.manDes = nv ? nowISO() : ''; } }
     // On garde les autres réglages (dont la marque de remise à zéro « resetAt »), sinon les téléphones ne videraient plus leur mémoire.
-    const all = {...S.params, ...p}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo · mise de côté ${p.cote} %${p.cote2Des ? ' puis ' + p.cote2 + ' % dès le ' + p.cote2Des : ''}`); toast('Réglages enregistrés'); render(); },
-  addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); render(); },
-  delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); render(); },
+    const av = diffRegl(S.params, p), all = {...S.params, ...p}; delete all.id; delete all.maj; await DB.set('params', 'general', all); S.params = all; await log('Réglages modifiés', `${pct.studio}/${pct.dettes}/${pct.materiel}/${pct.personnel} · ${p.parPhoto} F par photo · mise de côté ${p.cote} %${p.cote2Des ? ' puis ' + p.cote2 + ' % dès le ' + p.cote2Des : ''}`); await suivi(av); toast('Réglages enregistrés'); render(); },
+  addPresta: async () => { const n = $('#np').value.trim(); if (!n) return; const id = await DB.add('prestations', {nom:n}); S.prestations.push({id, nom:n}); await log('Prestation ajoutée', n); await suivi('Prestation ajoutée : ' + n); render(); },
+  delPresta: async t => { const x = S.prestations.find(p => p.id === t.dataset.id); await DB.update('prestations', x.id, {retiree:true}); S.prestations = S.prestations.filter(p => p.id !== x.id); await log('Prestation retirée', x.nom); await suivi('Prestation retirée : ' + x.nom); render(); },
   lock: () => { SS.del('pf_ok'); S.phase = 'code'; UI.pin = ''; UI.err = ''; render(); },
   logout: async () => { await log('Déconnexion'); await cacheClear(); SS.del('pf_ok'); SS.del('pf_demo_user'); await AUTH.signOut(); if (DEMO) onAuth(null); },
   reset: async () => { LS.del('pf_demo'); SS.del('pf_ok'); SS.del('pf_demo_user'); location.reload(); },
